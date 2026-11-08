@@ -164,9 +164,20 @@ export class ControlSocket {
 				cwd: p.getCwd ? p.getCwd() : null,
 				cols: p.terminal ? p.terminal.cols : null,
 				pty: !!p.ptyProcess,
+				// Native omp seats' freeze-watch counters (workspace-shell
+				// PaneController.nativeHealth); null on every other seat.
+				native: this.nativeHealth(p),
 			});
 		}
 		return out;
+	}
+
+	private nativeHealth(p: { nativeHealth?: () => unknown }): unknown {
+		try {
+			return typeof p.nativeHealth === "function" ? p.nativeHealth() : null;
+		} catch (e) {
+			return { error: String(e instanceof Error ? e.message : e).slice(0, 120) };
+		}
 	}
 
 	private op(b: OpBody): { ok: boolean; result: unknown } {
