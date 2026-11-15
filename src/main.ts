@@ -1,7 +1,8 @@
-import { Plugin, ItemView, WorkspaceLeaf, TFile, setIcon, Notice, PluginSettingTab, Setting, App } from "obsidian";
+import { Plugin, ItemView, WorkspaceLeaf, TFile, setIcon, Notice, PluginSettingTab, Setting, App, FileSystemAdapter } from "obsidian";
 import { execFile, spawn } from "child_process";
 import { DashboardView } from "./operator-panel";
 import { ControlSocket, runLauncher, RemoteHost } from "./remote-control";
+import { resolveWorkDir, workRel } from "./workdir";
 
 const VIEW_TYPE = "vault-dashboard";
 const ICON = "layout-dashboard";
@@ -12,12 +13,10 @@ const PROCESS_ICON = "activity";
 const CALLDAY_VIEW_TYPE = "lwp-call-day";
 const CALLDAY_ICON = "phone-call";
 
-const ROADMAPS_FOLDER = "00_System/AI/Claude/Roadmaps";
-const SYSTEM_HOME = "00_System/AI/Claude/00_Home.md";
-const SESSION_RAM_FOLDER = "00_System/AI/Claude/Scratchpad";
-const PROCESS_STATUS_FILE = "00_System/AI/Claude/System Operations/state/process-status.json";
+const roadmapsFolder = () => `${workRel()}/Roadmaps`;
+const processStatusFile = () => `${workRel()}/System Operations/state/process-status.json`;
 const PROCESS_STATUS_REFRESH_MS = 5000;
-const SESSION_REGISTRY_FILE = "00_System/AI/Claude/System Operations/session-registry.json";
+const sessionRegistryFile = () => `${workRel()}/System Operations/session-registry.json`;
 
 interface ProcessEntry {
 	label: string;
@@ -190,10 +189,12 @@ export default class DashboardPlugin extends Plugin {
 		const base = ((this.app.vault.adapter as any).basePath as string).replace(/\\/g, "/");
 		const cfg = (this.app.vault.configDir as string) || ".obsidian";
 		return { app: this.app, pythonCmd: this.settings.pythonCmd || "python", vaultPath: base,
-			claudeDir: `${base}/00_System/AI/Claude`, pluginDir: `${base}/${cfg}/plugins/${this.manifest.id}` };
+			claudeDir: `${base}/${workRel()}`, pluginDir: `${base}/${cfg}/plugins/${this.manifest.id}` };
 	}
 
 	async onload() {
+		const adapter = this.app.vault.adapter;
+		if (adapter instanceof FileSystemAdapter) resolveWorkDir(adapter.getBasePath());
 		await this.loadSettings();
 		this.registerView(VIEW_TYPE, (leaf: WorkspaceLeaf) => new DashboardView(leaf, this));
 		this.addRibbonIcon(ICON, "Open Dashboard", () => this.activateDashboard());
@@ -268,7 +269,7 @@ export default class DashboardPlugin extends Plugin {
 		// Match Mesenchyme: only files whose name contains "roadmap" — excludes
 		// _Proposals.md and other non-roadmap planning files in the folder.
 		return this.app.vault.getFiles().filter(f =>
-			f.path.startsWith(ROADMAPS_FOLDER + "/") && f.extension === "md"
+			f.path.startsWith(roadmapsFolder() + "/") && f.extension === "md"
 			&& /roadmap/i.test(f.name)
 		);
 	}
@@ -454,7 +455,7 @@ class ProcessStatusView extends ItemView {
 		if (!this.panelEl || !this.panelEl.isConnected) return;
 		let payload: ProcessStatusPayload | null = null;
 		try {
-			const raw = await this.app.vault.adapter.read(PROCESS_STATUS_FILE);
+			const raw = await this.app.vault.adapter.read(processStatusFile());
 			payload = JSON.parse(raw);
 		} catch (_) {
 			// File missing or unreadable — render an empty stub
@@ -632,7 +633,7 @@ class ProcessStatusView extends ItemView {
 		if (!this.sessEl || !this.sessEl.isConnected) return;
 		let registry: SessionRegistry | null = null;
 		try {
-			const raw = await this.app.vault.adapter.read(SESSION_REGISTRY_FILE);
+			const raw = await this.app.vault.adapter.read(sessionRegistryFile());
 			registry = JSON.parse(raw);
 		} catch (_) {
 			// Registry missing or unreadable

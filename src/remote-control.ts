@@ -28,7 +28,7 @@ export interface RemoteHost {
 	app: App;
 	pythonCmd: string;
 	vaultPath: string;   // the vault root, forward slashes
-	claudeDir: string;   // <vault>/00_System/AI/Claude, forward slashes
+	claudeDir: string;   // <vault>/<working folder>, forward slashes
 	pluginDir: string;   // <vault>/.obsidian/plugins/vault-dashboard, forward slashes
 }
 

@@ -33,17 +33,17 @@ import { renderOverdue, overdueRows } from "./render/overdue";
 import { renderSurfaces } from "./render/surfaces";
 import { renderCalendar, calendarSig } from "./render/calendar";
 import { listSeats, refusal, typeInto } from "./seat-send";
+import { workRel } from "./workdir";
 
 export const VIEW_TYPE = "vault-dashboard";
 
-const CLAUDE = "00_System/AI/Claude";
-const ROADMAPS_DIR = `${CLAUDE}/Roadmaps`;
-const GENERATOR = `${CLAUDE}/tools/dashboard/dashboard_data.py`;
-const LEDGER_CLI = `${CLAUDE}/tools/dashboard/arc_ledger.py`;
-const CAL_HIDE_CLI = `${CLAUDE}/tools/dashboard/calendar_hide.py`;
-const DATA_REL = `${CLAUDE}/System Operations/state/dashboard-data.json`;
-const REGISTRY_REL = `${CLAUDE}/System Operations/session-registry.json`;
-const LEDGER_REL = `${CLAUDE}/System Operations/state/session-focus.json`;
+const ROADMAPS_DIR = () => `${workRel()}/Roadmaps`;
+const GENERATOR = () => `${workRel()}/tools/dashboard/dashboard_data.py`;
+const LEDGER_CLI = () => `${workRel()}/tools/dashboard/arc_ledger.py`;
+const CAL_HIDE_CLI = () => `${workRel()}/tools/dashboard/calendar_hide.py`;
+const DATA_REL = () => `${workRel()}/System Operations/state/dashboard-data.json`;
+const REGISTRY_REL = () => `${workRel()}/System Operations/session-registry.json`;
+const LEDGER_REL = () => `${workRel()}/System Operations/state/session-focus.json`;
 
 const MIN_SCHEMA = 5;
 const POLL_MS = 30_000;            // fs.stat poll over data.watch
@@ -97,7 +97,7 @@ export class DashboardView extends ItemView {
 			+ `<footer class="op-foot"><span class="op-stats"></span></footer>`
 			+ `</div>`;
 
-		this.wiIndex = new WiIndex(this.app, ROADMAPS_DIR);
+		this.wiIndex = new WiIndex(this.app, ROADMAPS_DIR());
 		this.wiHover = new WiHover(this.wiIndex);
 		this.wiHover.attach(el);
 		this.sessHover = new SessionHover();
@@ -135,11 +135,11 @@ export class DashboardView extends ItemView {
 
 	private onVaultModify(f: TAbstractFile): void {
 		const p = f.path;
-		if (p === DATA_REL) {                              // another session generated -> just re-read
+		if (p === DATA_REL()) {                              // another session generated -> just re-read
 			void this.loadData().then(() => this.paint());
 			return;
 		}
-		if (p === REGISTRY_REL || p === LEDGER_REL || (p.startsWith(ROADMAPS_DIR + "/") && p.endsWith(".md"))) {
+		if (p === REGISTRY_REL() || p === LEDGER_REL() || (p.startsWith(ROADMAPS_DIR() + "/") && p.endsWith(".md"))) {
 			this.scheduleRegen(`vault:${p}`);
 		}
 	}
@@ -183,7 +183,7 @@ export class DashboardView extends ItemView {
 		this.regenInFlight = true;
 		this.regenAt = Date.now();
 		this.setGen("regenerating…");
-		const res = await this.runPy(GENERATOR, []);
+		const res = await this.runPy(GENERATOR(), []);
 		this.regenInFlight = false;
 		if (!res.ok) {
 			this.genError = (res.stderr || res.stdout || "generator failed").trim().split("\n").slice(-1)[0].slice(0, 200);
@@ -208,7 +208,7 @@ export class DashboardView extends ItemView {
 
 	private async loadData(): Promise<void> {
 		try {
-			const raw = await this.app.vault.adapter.read(DATA_REL);
+			const raw = await this.app.vault.adapter.read(DATA_REL());
 			this.data = JSON.parse(raw);
 		} catch (e: Any) {
 			this.genError = `read: ${String(e?.message || e).slice(0, 120)}`;
@@ -321,7 +321,7 @@ export class DashboardView extends ItemView {
 		if (!key || !date) return;
 		this.wiHover?.hide();
 		btn.closest(".cal-it")?.remove();
-		const res = await this.runPy(CAL_HIDE_CLI, ["--hide", key, "--date", date, "--label", btn.dataset.label || ""]);
+		const res = await this.runPy(CAL_HIDE_CLI(), ["--hide", key, "--date", date, "--label", btn.dataset.label || ""]);
 		if (!res.ok) new Notice(`hide failed: ${(res.stderr || res.stdout).slice(0, 200)}`);
 		this.regenAt = 0;
 		void this.regen("cal-hide");
@@ -330,7 +330,7 @@ export class DashboardView extends ItemView {
 	private async calRestore(dates: string): Promise<void> {
 		const list = dates.split(",").filter(Boolean);
 		if (!list.length) return;
-		const res = await this.runPy(CAL_HIDE_CLI, ["--restore", ...list]);
+		const res = await this.runPy(CAL_HIDE_CLI(), ["--restore", ...list]);
 		if (!res.ok) { new Notice(`restore failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
 		this.regenAt = 0;
 		void this.regen("cal-restore");
@@ -364,7 +364,7 @@ export class DashboardView extends ItemView {
 		this.editingArc = null;                                   // clear before regen so the repaint lands
 		if (!id || id.startsWith("seat:") || !ta) return;
 		const text = ta.value.trim();
-		const res = await this.runPy(LEDGER_CLI, ["--note", id, "--text", text]);
+		const res = await this.runPy(LEDGER_CLI(), ["--note", id, "--text", text]);
 		if (!res.ok) { new Notice(`note failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
 		new Notice(text ? "note saved" : "note cleared");
 		this.regenAt = 0;
@@ -397,7 +397,7 @@ export class DashboardView extends ItemView {
 			return;
 		}
 		let reg: Any = null;
-		try { reg = JSON.parse(await this.app.vault.adapter.read(REGISTRY_REL)); } catch (_) { /* unlabeled seats still send */ }
+		try { reg = JSON.parse(await this.app.vault.adapter.read(REGISTRY_REL())); } catch (_) { /* unlabeled seats still send */ }
 		const byUuid = new Map<string, [string, Any]>();
 		for (const [num, s] of Object.entries((reg?.sessions || {}) as Record<string, Any>)) {
 			if (s && s.uuid) byUuid.set(s.uuid, [num, s]);
@@ -427,7 +427,7 @@ export class DashboardView extends ItemView {
 
 	private async closeThread(id: string): Promise<void> {
 		if (!id || id.startsWith("seat:")) return;
-		const res = await this.runPy(LEDGER_CLI, ["--close", id, "--reason", "closed from the thread board"]);
+		const res = await this.runPy(LEDGER_CLI(), ["--close", id, "--reason", "closed from the thread board"]);
 		if (!res.ok) { new Notice(`close failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
 		new Notice(`closed ${id} — ↺ in "closed this week" to undo`);
 		this.regenAt = 0;
@@ -436,7 +436,7 @@ export class DashboardView extends ItemView {
 
 	private async reopenThread(id: string): Promise<void> {
 		if (!id) return;
-		const res = await this.runPy(LEDGER_CLI, ["--reopen", id]);
+		const res = await this.runPy(LEDGER_CLI(), ["--reopen", id]);
 		if (!res.ok) { new Notice(`reopen failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
 		new Notice(`reopened ${id}`);
 		this.regenAt = 0;
@@ -452,7 +452,7 @@ export class DashboardView extends ItemView {
 		const base = (this.app.vault.adapter as Any).basePath as string;
 		const py = this.plugin.settings.pythonCmd || "python";
 		try {
-			const child = spawn(py, [`${base}/${LEDGER_CLI}`, "--ingest", "--max", String(n)],
+			const child = spawn(py, [`${base}/${LEDGER_CLI()}`, "--ingest", "--max", String(n)],
 				{ cwd: base, detached: true, stdio: "ignore", windowsHide: true });
 			child.unref();
 			new Notice(`mining ${n} closed session${n === 1 ? "" : "s"} in the background — the board updates when the ledger changes`);
@@ -464,7 +464,7 @@ export class DashboardView extends ItemView {
 	private async openRoadmap(id: string): Promise<void> {
 		const info = this.wiIndex?.lookup(id);
 		if (!info) { new Notice(`no roadmap entry for ${id}`); return; }
-		const path = `${ROADMAPS_DIR}/${info.fileBase}.md`;
+		const path = `${ROADMAPS_DIR()}/${info.fileBase}.md`;
 		const file = this.app.vault.getAbstractFileByPath(path);
 		if (!(file instanceof TFile)) { new Notice(`no roadmap file at ${path}`); return; }
 		let line = 0;
