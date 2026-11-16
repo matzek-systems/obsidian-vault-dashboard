@@ -51,3 +51,7 @@ The plugin owns the phone server and ships it: `remote-server/` in this repo is 
 - A crashed seat leaves an older file for the same session id. The newest file by mtime is the live one.
 - Nothing flashes. `flashFrame` was removed: Windows keeps a flashed button highlighted until its window gets focus, and code cannot clear it.
 - Test without touching seat files: set a desk seat's entry in `plugin.badge.status` to `"busy"` through `obsidian eval`; the next poll sees `busy` to `idle`.
+
+## Arrivals (`tools/arrivals.py` in the vault)
+- The home button adds unopened arrivals (`System Operations/state/arrivals.json`, items with `status: new`) to its count. The plugin reads the file and never imports the tool.
+- `main.ts` runs `python tools/arrivals.py sync` at layout-ready and every 5 minutes, only when the script exists. A failed source is recorded in the queue file under `sources`, not here.
