@@ -68,6 +68,19 @@ The plugin owns the phone server and ships it: `remote-server/` in this repo is 
 - **Privacy veil:** elements with `vd-sw-private` (titles of notes and arrivals, focus text, project names, the input) blur when the main window's body has `privacy-veil`. Session numbers stay readable, matching workspace-shell's title contract.
 - **Testing in the running app without disturbing the operator:** open the list in a window that does not have focus by setting `activeWindow`/`activeDocument` around `plugin.switcher.toggle()`, and swap `electronWindow.setBounds` / `focus` for recorders before calling `arrange` or choosing a row. Photograph with `electronWindow.webContents.capturePage()`; take the frame twice, the first can be one paint behind.
 
+## Home base (`src/home-view.ts`, `src/desk.ts`)
+- A panel in the main window's right sidebar (view type `vault-home`, command `open-home-base`, setting `homeBase`): arrivals with Hand to / Done / Later, every open seat (click to go there), and one line typed to a chosen seat. It routes; it does not answer. A line reaches a seat through `typeInto` (pre-typed, no Enter, refused when the seat's input holds text).
+- `showHome(false)` runs at layout-ready. It creates the leaf only when none exists, with `ensureSideLeaf(..., { active: false, reveal: true })` so the keyboard stays where it was, then sets the sidebar to a third of the window. After that Obsidian's saved layout owns the size and the tab.
+- The body repaints only when its content key changes (arrivals, failed sources, seat status and focus). The send line sits outside the body, so a repaint never wipes typing.
+- `desk.ts` holds what the switcher and the home base both do: `jumpTo`, `typeToSeat`, `arrivalLine`, `settleArrival`, `sessionInfo`.
+- First load (16 November) left the sidebar at 529px of 1348 (39%) with `rightSplit.size` reading 449. That load was a double reload (next section), so the sizing path is not yet checked on a clean load.
+
+## Reloading the plugin in a running Obsidian
+- `app.plugins.loadManifests()` can take 16 s or more, and `obsidian eval` returns before an async script finishes. A reload script that has "returned" may not have reached `disablePlugin` yet. The old build was still loaded 147 s after one such start.
+- **Never start a second reload because the first looks like a no-op.** Two overlapping disable/enable runs (16 November, 05:21 and 05:22) left the working instance (control socket, seat watch, switcher, home base) outside `app.plugins.plugins`, and a second instance with nothing in it inside the registry. Only an Obsidian restart clears that. Until then a further disable or reload runs `launch.py --stop` and the new copy cannot register its views.
+- Before retrying, prove the first run is dead: have the script append a line to a file at each step (start, after `loadManifests`, after disable, after enable) and read that file. Check `reg === view.plugin` for a view the plugin owns to see whether the registry holds the running instance.
+- `webContents.capturePage()` returns the last painted frame when the window is hidden (`document.hidden`, e.g. fully covered by another app). Check `document.visibilityState` before trusting a screenshot; read the DOM instead.
+
 ## Arrivals (`tools/arrivals.py` in the vault)
 - The home button adds unopened arrivals (`System Operations/state/arrivals.json`, items with `status: new`) to its count. The plugin reads the file and never imports the tool.
 - `main.ts` runs `python tools/arrivals.py sync` at layout-ready and every 5 minutes, only when the script exists. A failed source is recorded in the queue file under `sources`, not here.
