@@ -1,10 +1,9 @@
 # Vault Dashboard
 
-An Obsidian plugin for the vault system with three views and one app:
+An Obsidian plugin for the vault system with two views and one app:
 
 - **Dashboard**: the operator board (what needs you, overdue work, seats, live threads).
 - **Process Status**: the PC's background processes, with Launch and Restart.
-- **LWP Call Day**: the call-day view over the CRM.
 - **The remote app**: the same board plus your Claude seats on your phone or in a desktop
   browser, over your own Tailscale network. The server lives in `remote-server/` and the
   plugin starts and stops it.

@@ -15,9 +15,6 @@ const ICON = "layout-dashboard";
 const PROCESS_VIEW_TYPE = "vault-process-status";
 const PROCESS_ICON = "activity";
 
-const CALLDAY_VIEW_TYPE = "lwp-call-day";
-const CALLDAY_ICON = "phone-call";
-
 const roadmapsFolder = () => `${workRel()}/Roadmaps`;
 const processStatusFile = () => `${workRel()}/System Operations/state/process-status.json`;
 const PROCESS_STATUS_REFRESH_MS = 5000;
@@ -97,9 +94,6 @@ interface DashboardSettings {
 	// (the empties are filtered out → []).
 	tabs: string[];
 	openOnStartup: boolean;
-	// LWP Call-Day board: bridge to the lwp-crm CLI (state machine lives in ops.py). Empty
-	// until the user points it at a checkout: no machine path ships as a default.
-	lwpCrmDir: string;
 	pythonCmd: string;
 	// v5 lane view (SYS-485, schema 4): per-lane collapsed/open state for the
 	// WAITING / backlog / INBOX / decisions "+N" <details> sections, keyed
@@ -126,7 +120,6 @@ interface DashboardSettings {
 const DEFAULT_SETTINGS: DashboardSettings = {
 	tabs: [],
 	openOnStartup: false,
-	lwpCrmDir: "",
 	pythonCmd: "python",
 	collapsed: {},
 	remoteServer: true,
@@ -135,48 +128,6 @@ const DEFAULT_SETTINGS: DashboardSettings = {
 	switcher: true,
 	switcherGroup: "project",
 };
-
-// ── LWP CRM shapes (mirror lwp-crm cli.py --json) ──
-interface CrmTouch {
-	touch_date: string;
-	channel: string;
-	outcome: string;
-	note: string | null;
-}
-
-interface CrmLead {
-	id: number;
-	slug: string;
-	business_name: string;
-	trade?: string;
-	town?: string;
-	owner_name?: string | null;
-	decision_maker_notes?: string | null;
-	phone?: string | null;
-	phone_alt?: string | null;
-	hook?: string | null;
-	preview_url?: string | null;
-	reviews_count?: number | null;
-	reviews_rating?: number | null;
-	reviews_platform?: string | null;
-	state: string;
-	tier?: string | null;
-	build_status?: string;
-	next_touch_date?: string | null;
-	last_touch_date?: string | null;
-	touch_count?: number;
-	notes?: string | null;
-	vault_path?: string | null;
-	touches?: CrmTouch[];
-}
-
-interface CrmStanding {
-	as_of: string;
-	total_dials: number;
-	closes: number;
-	queue_size_today: number;
-	stale: number;
-}
 
 interface WI {
 	id: string;
@@ -222,10 +173,6 @@ export default class DashboardPlugin extends Plugin {
 		this.registerView(PROCESS_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ProcessStatusView(leaf, this));
 		this.addRibbonIcon(PROCESS_ICON, "Open Process Status", () => this.activateProcessStatus());
 		this.addCommand({ id: "open-process-status", name: "Open Process Status", callback: () => this.activateProcessStatus() });
-
-		this.registerView(CALLDAY_VIEW_TYPE, (leaf: WorkspaceLeaf) => new CallDayView(leaf, this));
-		this.addRibbonIcon(CALLDAY_ICON, "Open LWP Call Day", () => this.activateCallDay());
-		this.addCommand({ id: "open-lwp-call-day", name: "Open LWP Call Day", callback: () => this.activateCallDay() });
 
 		this.addSettingTab(new DashboardSettingTab(this.app, this));
 
@@ -296,14 +243,6 @@ export default class DashboardPlugin extends Plugin {
 		if (existing.length > 0) { workspace.revealLeaf(existing[0]); return; }
 		const leaf = workspace.getLeaf("tab");
 		await leaf.setViewState({ type: PROCESS_VIEW_TYPE, active: true });
-	}
-
-	async activateCallDay() {
-		const { workspace } = this.app;
-		const existing = workspace.getLeavesOfType(CALLDAY_VIEW_TYPE);
-		if (existing.length > 0) { workspace.revealLeaf(existing[0]); return; }
-		const leaf = workspace.getLeaf("tab");
-		await leaf.setViewState({ type: CALLDAY_VIEW_TYPE, active: true });
 	}
 
 	async loadSettings() {
@@ -461,27 +400,11 @@ class DashboardSettingTab extends PluginSettingTab {
 				});
 			});
 
-		containerEl.createEl("h2", { text: "LWP Call Day" });
-		containerEl.createEl("p", {
-			text: "The call-day board bridges to the lwp-crm CLI (all lead-state logic stays in ops.py). Point these at your lwp-crm checkout.",
-			cls: "setting-item-description",
-		});
-
-		new Setting(containerEl)
-			.setName("lwp-crm directory")
-			.setDesc("Absolute path to the lwp-crm repo (contains cli.py).")
-			.addText(t => {
-				t.setPlaceholder("path/to/lwp-crm");
-				t.setValue(this.plugin.settings.lwpCrmDir);
-				t.onChange(async v => {
-					this.plugin.settings.lwpCrmDir = v.trim();
-					await this.plugin.saveSettings();
-				});
-			});
+		containerEl.createEl("h2", { text: "Python" });
 
 		new Setting(containerEl)
 			.setName("Python command")
-			.setDesc("Python executable used to run cli.py (e.g. python, python3, or an absolute path).")
+			.setDesc("Python executable the plugin runs its helper scripts with (e.g. python, python3, or an absolute path).")
 			.addText(t => {
 				t.setPlaceholder("python");
 				t.setValue(this.plugin.settings.pythonCmd);
@@ -875,422 +798,5 @@ class ProcessStatusView extends ItemView {
 		if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
 		if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
 		return `${(seconds / 86400).toFixed(1)}d`;
-	}
-}
-
-// ── LWP Call-Day board ──────────────────────────────────
-// Bridges to lwp-crm via `python cli.py <cmd> --json`. All lead-state logic
-// (state transitions, next_touch_date arithmetic) stays in ops.py — this view
-// never reimplements it.
-
-const CALL_OUTCOMES: { key: string; label: string }[] = [
-	{ key: "reached", label: "Reached" },
-	{ key: "vm", label: "VM" },
-	{ key: "no_answer", label: "No ans" },
-	{ key: "gatekeeper", label: "Gatekeeper" },
-];
-
-const CD_TABS: { scope: string; label: string }[] = [
-	{ scope: "due", label: "Due Today" },
-	{ scope: "uncontacted", label: "Uncontacted" },
-	{ scope: "all", label: "All Leads" },
-];
-
-const CD_SORTS: { key: string; label: string }[] = [
-	{ key: "smart", label: "smart" },
-	{ key: "tier", label: "tier" },
-	{ key: "next", label: "next touch" },
-	{ key: "reviews", label: "reviews" },
-	{ key: "name", label: "name" },
-];
-
-interface LeadGroup { title: string; rows: CrmLead[]; }
-
-function fmtPhone(p?: string | null): string {
-	if (!p) return "—";
-	const d = p.replace(/\D/g, "");
-	if (d.length === 10) return `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`;
-	return p;
-}
-
-class CallDayView extends ItemView {
-	private plugin: DashboardPlugin;
-	private headerEl: HTMLElement | null = null;
-	private navEl: HTMLElement | null = null;
-	private listEl: HTMLElement | null = null;
-	private detailEl: HTMLElement | null = null;
-	private leads: CrmLead[] = [];
-	private selectedSlug: string | null = null;
-	private channel = "call";
-	private activeTab = 0;
-	private sortMode = "smart";
-	private busy = false;
-
-	constructor(leaf: WorkspaceLeaf, plugin: DashboardPlugin) {
-		super(leaf);
-		this.plugin = plugin;
-	}
-
-	getViewType(): string { return CALLDAY_VIEW_TYPE; }
-	getDisplayText(): string { return "LWP Call Day"; }
-	getIcon(): string { return CALLDAY_ICON; }
-
-	async onOpen(): Promise<void> {
-		this.navigation = false;
-		this.contentEl.addClass("lwp-callday-view");
-		this.headerEl = this.contentEl.createDiv({ cls: "lwp-cd-header" });
-		this.navEl = this.contentEl.createDiv({ cls: "lwp-cd-nav" });
-		const body = this.contentEl.createDiv({ cls: "lwp-cd-body" });
-		this.listEl = body.createDiv({ cls: "lwp-cd-queue" });
-		this.detailEl = body.createDiv({ cls: "lwp-cd-detail" });
-		await this.reload();
-	}
-
-	async onClose(): Promise<void> {}
-
-	// Run `cli.py <args>` in the lwp-crm dir; parse JSON stdout.
-	private runCli(args: string[]): Promise<any> {
-		return new Promise((resolve, reject) => {
-			const dir = this.plugin.settings.lwpCrmDir;
-			// An empty cwd would run whatever cli.py sits in Obsidian's own folder.
-			if (!dir) { reject(new Error("The lwp-crm directory is not set.")); return; }
-			const py = this.plugin.settings.pythonCmd || "python";
-			execFile(py, ["cli.py", ...args], { cwd: dir, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
-				(err, stdout, stderr) => {
-					if (err) { reject(new Error((stderr || "").trim() || err.message)); return; }
-					const text = (stdout || "").trim();
-					if (!text) { resolve(null); return; }
-					try { resolve(JSON.parse(text)); }
-					catch (_) { reject(new Error("non-JSON from cli.py: " + text.slice(0, 200))); }
-				});
-		});
-	}
-
-	// Fire-and-read raw stdout (for `open`, which prints text, not JSON).
-	private runCliRaw(args: string[]): Promise<void> {
-		return new Promise((resolve) => {
-			const dir = this.plugin.settings.lwpCrmDir;
-			if (!dir) { resolve(); return; }
-			const py = this.plugin.settings.pythonCmd || "python";
-			execFile(py, ["cli.py", ...args], { cwd: dir, windowsHide: true }, () => resolve());
-		});
-	}
-
-	private async reload(): Promise<void> {
-		try {
-			const scope = CD_TABS[this.activeTab].scope;
-			const [rows, standing] = await Promise.all([
-				this.runCli(["board", scope, "--json"]) as Promise<CrmLead[]>,
-				this.runCli(["standing", "--json"]) as Promise<CrmStanding>,
-			]);
-			this.leads = Array.isArray(rows) ? rows : [];
-			this.renderHeader(standing);
-			this.renderNav();
-			this.renderQueue();
-			if (this.selectedSlug && this.leads.some(l => l.slug === this.selectedSlug)) {
-				await this.selectLead(this.selectedSlug);
-			} else if (this.leads.length) {
-				await this.selectLead(this.leads[0].slug);
-			} else {
-				this.renderEmptyDetail();
-			}
-		} catch (e: any) {
-			this.renderError(String(e?.message || e));
-		}
-	}
-
-	private renderNav(): void {
-		const el = this.navEl;
-		if (!el) return;
-		el.empty();
-		const tabs = el.createDiv({ cls: "lwp-cd-tabs" });
-		CD_TABS.forEach((t, i) => {
-			const tab = tabs.createDiv({
-				cls: `lwp-cd-tab ${this.activeTab === i ? "lwp-cd-tab-active" : ""}`,
-			});
-			tab.createEl("span", { text: t.label });
-			tab.onclick = () => {
-				if (this.activeTab === i) return;
-				this.activeTab = i;
-				this.selectedSlug = null;
-				void this.reload();
-			};
-		});
-		const actions = el.createDiv({ cls: "lwp-cd-nav-actions" });
-		actions.createEl("span", { text: "sort", cls: "lwp-cd-label" });
-		const sortSel = actions.createEl("select", { cls: "lwp-cd-chan" });
-		for (const s of CD_SORTS) {
-			const o = sortSel.createEl("option", { text: s.label, value: s.key });
-			if (s.key === this.sortMode) o.selected = true;
-		}
-		sortSel.onchange = () => { this.sortMode = sortSel.value; this.renderQueue(); };
-	}
-
-	private renderHeader(s: CrmStanding | null): void {
-		const el = this.headerEl;
-		if (!el) return;
-		el.empty();
-		const left = el.createDiv({ cls: "lwp-cd-header-left" });
-		const icon = left.createSpan({ cls: "lwp-cd-title-icon" });
-		setIcon(icon, CALLDAY_ICON);
-		left.createEl("h2", { text: "LWP Call Day" });
-		const right = el.createDiv({ cls: "lwp-cd-stats" });
-		if (s) {
-			right.createEl("span", { text: s.as_of, cls: "lwp-cd-stat" });
-			right.createEl("span", { text: `${this.leads.length} shown`, cls: "lwp-cd-stat" });
-			right.createEl("span", { text: `${s.total_dials} dials`, cls: "lwp-cd-stat" });
-			right.createEl("span", { text: `${s.closes} closes`, cls: "lwp-cd-stat lwp-cd-stat-close" });
-		}
-		const refresh = right.createEl("button", { text: "↻", cls: "lwp-cd-refresh" });
-		refresh.setAttr("aria-label", "Refresh");
-		refresh.onclick = () => { void this.reload(); };
-	}
-
-	private renderQueue(): void {
-		const el = this.listEl;
-		if (!el) return;
-		el.empty();
-		if (!this.leads.length) {
-			el.createEl("p", { text: "No leads here.", cls: "dash-empty" });
-			return;
-		}
-		const today = new Date().toISOString().slice(0, 10);
-
-		const renderRow = (lead: CrmLead) => {
-			const row = el.createDiv({
-				cls: "lwp-cd-row" + (lead.slug === this.selectedSlug ? " lwp-cd-row-active" : ""),
-			});
-			row.createEl("span", { text: lead.tier ? lead.tier : "?", cls: `lwp-cd-tier lwp-cd-tier-${lead.tier || "none"}` });
-			const main = row.createDiv({ cls: "lwp-cd-row-main" });
-			const nameLine = main.createDiv({ cls: "lwp-cd-row-name" });
-			nameLine.createEl("span", { text: lead.business_name });
-			if (lead.next_touch_date && lead.next_touch_date < today) {
-				nameLine.createEl("span", { text: "STALE", cls: "lwp-cd-stale" });
-			}
-			main.createEl("div", {
-				text: `${lead.state} · ${fmtPhone(lead.phone)}`,
-				cls: "lwp-cd-row-sub",
-			});
-			row.onclick = () => { void this.selectLead(lead.slug); };
-		};
-
-		if (this.sortMode === "smart") {
-			for (const g of this.groupLeads(this.leads, today)) {
-				if (!g.rows.length) continue;
-				el.createEl("div", { text: `${g.title} (${g.rows.length})`, cls: "lwp-cd-group" });
-				for (const lead of g.rows) renderRow(lead);
-			}
-		} else {
-			for (const lead of this.sortLeads(this.leads, this.sortMode)) renderRow(lead);
-		}
-	}
-
-	private groupLeads(leads: CrmLead[], today: string): LeadGroup[] {
-		const scope = CD_TABS[this.activeTab].scope;
-		if (scope === "uncontacted") {
-			return [
-				{ title: "TIER A", rows: leads.filter(l => l.tier === "A") },
-				{ title: "TIER B", rows: leads.filter(l => l.tier === "B") },
-				{ title: "TIER C", rows: leads.filter(l => l.tier === "C") },
-				{ title: "UNTIERED", rows: leads.filter(l => !l.tier) },
-			];
-		}
-		const terminal = (s: string) => s === "dropped" || s === "closed" || s === "blocked";
-		return [
-			{ title: "OVERDUE", rows: leads.filter(l => !terminal(l.state) && !!l.next_touch_date && l.next_touch_date < today) },
-			{ title: "DUE TODAY", rows: leads.filter(l => !terminal(l.state) && (!l.next_touch_date || l.next_touch_date === today)) },
-			{ title: "UPCOMING", rows: leads.filter(l => !terminal(l.state) && !!l.next_touch_date && l.next_touch_date > today) },
-			{ title: "DROPPED / CLOSED", rows: leads.filter(l => terminal(l.state)) },
-		];
-	}
-
-	private sortLeads(leads: CrmLead[], mode: string): CrmLead[] {
-		const arr = [...leads];
-		const tierRank = (t?: string | null) => (t === "A" ? 1 : t === "B" ? 2 : t === "C" ? 3 : 4);
-		if (mode === "tier") {
-			arr.sort((a, b) => tierRank(a.tier) - tierRank(b.tier) || (b.reviews_count || 0) - (a.reviews_count || 0));
-		} else if (mode === "next") {
-			arr.sort((a, b) => (a.next_touch_date || "9999-99-99").localeCompare(b.next_touch_date || "9999-99-99"));
-		} else if (mode === "reviews") {
-			arr.sort((a, b) => (b.reviews_count || 0) - (a.reviews_count || 0));
-		} else if (mode === "name") {
-			arr.sort((a, b) => (a.business_name || "").localeCompare(b.business_name || ""));
-		}
-		return arr;
-	}
-
-	private renderEmptyDetail(): void {
-		const el = this.detailEl;
-		if (!el) return;
-		el.empty();
-		el.createEl("p", { text: "Queue clear. Nothing to call.", cls: "dash-empty" });
-	}
-
-	private renderError(msg: string): void {
-		if (this.headerEl) { this.headerEl.empty(); this.headerEl.createEl("h2", { text: "LWP Call Day" }); }
-		if (this.listEl) this.listEl.empty();
-		const el = this.detailEl;
-		if (!el) return;
-		el.empty();
-		el.createEl("p", { text: "Can't reach lwp-crm.", cls: "dash-empty" });
-		el.createEl("pre", { text: msg, cls: "lwp-cd-error" });
-		el.createEl("p", {
-			text: "Check Settings → LWP Call Day: lwp-crm directory + Python command.",
-			cls: "setting-item-description",
-		});
-	}
-
-	private async selectLead(slug: string): Promise<void> {
-		this.selectedSlug = slug;
-		this.renderQueue(); // update active highlight
-		const el = this.detailEl;
-		if (!el) return;
-		el.empty();
-		el.createEl("p", { text: "Loading…", cls: "dash-empty" });
-		let lead: CrmLead;
-		try {
-			lead = await this.runCli(["get", slug]) as CrmLead;
-		} catch (e: any) {
-			el.empty();
-			el.createEl("pre", { text: String(e?.message || e), cls: "lwp-cd-error" });
-			return;
-		}
-		this.renderDetail(lead);
-	}
-
-	private renderDetail(lead: CrmLead): void {
-		const el = this.detailEl;
-		if (!el) return;
-		el.empty();
-
-		// Title row
-		const titleRow = el.createDiv({ cls: "lwp-cd-detail-title" });
-		titleRow.createEl("h3", { text: lead.business_name });
-		titleRow.createEl("span", { text: lead.state, cls: `lwp-cd-state-badge lwp-cd-state-${lead.state}` });
-		if (lead.tier) titleRow.createEl("span", { text: lead.tier, cls: `lwp-cd-tier lwp-cd-tier-${lead.tier}` });
-
-		// Meta
-		const meta = el.createDiv({ cls: "lwp-cd-meta" });
-		const sub: string[] = [];
-		if (lead.owner_name) sub.push(lead.owner_name);
-		sub.push(fmtPhone(lead.phone));
-		if (lead.town) sub.push(lead.town);
-		if (lead.trade) sub.push(lead.trade);
-		meta.createEl("div", { text: sub.join(" · "), cls: "lwp-cd-meta-line" });
-		if (lead.reviews_count) {
-			meta.createEl("div", {
-				text: `${lead.reviews_count} reviews @ ${lead.reviews_rating ?? "?"}★ (${lead.reviews_platform ?? "?"})`,
-				cls: "lwp-cd-meta-line",
-			});
-		}
-		const tline: string[] = [];
-		if (lead.last_touch_date) tline.push(`last ${lead.last_touch_date}`);
-		tline.push(`next ${lead.next_touch_date ?? "unset"}`);
-		meta.createEl("div", { text: tline.join(" · "), cls: "lwp-cd-meta-line lwp-cd-meta-dim" });
-
-		// Hook
-		if (lead.hook) {
-			const hook = el.createDiv({ cls: "lwp-cd-hook" });
-			hook.createEl("div", { text: "HOOK", cls: "lwp-cd-label" });
-			hook.createEl("div", { text: lead.hook });
-		}
-		// Persistent per-lead notes (auto-save on blur)
-		const notesWrap = el.createDiv({ cls: "lwp-cd-notes" });
-		notesWrap.createEl("div", { text: "NOTES", cls: "lwp-cd-label" });
-		const notesArea = notesWrap.createEl("textarea", { cls: "lwp-cd-notes-area" });
-		notesArea.value = lead.notes ?? "";
-		notesArea.placeholder = "freeform notes — saves on blur";
-		notesArea.onblur = () => {
-			const v = notesArea.value;
-			if (v !== (lead.notes ?? "")) {
-				lead.notes = v;
-				void this.saveNotes(lead.slug, v);
-			}
-		};
-
-		if (lead.decision_maker_notes) {
-			const dm = el.createDiv({ cls: "lwp-cd-dm" });
-			dm.createEl("div", { text: "DM NOTES", cls: "lwp-cd-label" });
-			dm.createEl("div", { text: lead.decision_maker_notes });
-		}
-
-		// Open links
-		const links = el.createDiv({ cls: "lwp-cd-links" });
-		const openBtn = links.createEl("button", { text: "Open preview · GBP · ammo ↗", cls: "lwp-cd-open" });
-		openBtn.onclick = () => { void this.runCliRaw(["open", lead.slug]); };
-
-		// Action panel
-		const actions = el.createDiv({ cls: "lwp-cd-actions" });
-
-		// Channel selector
-		const chanRow = actions.createDiv({ cls: "lwp-cd-chan-row" });
-		chanRow.createEl("span", { text: "LOG", cls: "lwp-cd-label" });
-		const chanSel = chanRow.createEl("select", { cls: "lwp-cd-chan" });
-		for (const c of ["call", "text", "email", "ig"]) {
-			const opt = chanSel.createEl("option", { text: c, value: c });
-			if (c === this.channel) opt.selected = true;
-		}
-		chanSel.onchange = () => { this.channel = chanSel.value; };
-
-		// Note field (also used as drop reason for NO)
-		const noteInput = el.createEl("input", { cls: "lwp-cd-note" });
-		noteInput.type = "text";
-		noteInput.placeholder = "note (also used as drop reason for NO)";
-
-		// Outcome buttons
-		const btnRow = actions.createDiv({ cls: "lwp-cd-btn-row" });
-		for (const o of CALL_OUTCOMES) {
-			const b = btnRow.createEl("button", { text: o.label, cls: "lwp-cd-btn" });
-			b.onclick = () => { void this.logOutcome(lead, o.key, noteInput.value); };
-		}
-		const yes = btnRow.createEl("button", { text: "✓ YES (close)", cls: "lwp-cd-btn lwp-cd-btn-yes" });
-		yes.onclick = () => { void this.logOutcome(lead, "YES", noteInput.value); };
-		const no = btnRow.createEl("button", { text: "✗ NO (drop)", cls: "lwp-cd-btn lwp-cd-btn-no" });
-		no.onclick = () => { void this.logOutcome(lead, "NO", noteInput.value, true); };
-
-		// Touch history
-		if (lead.touches && lead.touches.length) {
-			const hist = el.createDiv({ cls: "lwp-cd-history" });
-			hist.createEl("div", { text: "TOUCH HISTORY", cls: "lwp-cd-label" });
-			for (const t of [...lead.touches].reverse()) {
-				const r = hist.createDiv({ cls: "lwp-cd-hist-row" });
-				r.createEl("span", { text: t.touch_date, cls: "lwp-cd-hist-date" });
-				r.createEl("span", { text: `${t.channel}/${t.outcome}`, cls: "lwp-cd-hist-oc" });
-				if (t.note) r.createEl("span", { text: t.note, cls: "lwp-cd-hist-note" });
-			}
-		}
-	}
-
-	// Persist freeform notes (set-notes); no reload — notes don't affect the queue.
-	private async saveNotes(slug: string, text: string): Promise<void> {
-		try {
-			await this.runCli(["set-notes", slug, text, "--json"]);
-		} catch (_) {
-			// Non-fatal: a failed notes save shouldn't break the call flow.
-		}
-	}
-
-	// Log an outcome, then advance to the next queued lead and reload.
-	private async logOutcome(lead: CrmLead, outcome: string, note: string, drop = false): Promise<void> {
-		if (this.busy) return;
-		this.busy = true;
-		// Pick the next lead BEFORE the queue mutates.
-		const idx = this.leads.findIndex(l => l.slug === lead.slug);
-		const next = this.leads[idx + 1];
-		const args = ["log", lead.slug, this.channel, outcome];
-		const reason = (note || "").trim();
-		if (reason) args.push(reason);
-		if (drop) args.push("--drop");
-		args.push("--json");
-		try {
-			const res = await this.runCli(args);
-			if (res && res.ok === false) throw new Error(res.error || "log failed");
-			this.selectedSlug = next ? next.slug : null;
-			await this.reload();
-		} catch (e: any) {
-			this.renderError(String(e?.message || e));
-		} finally {
-			this.busy = false;
-		}
 	}
 }
