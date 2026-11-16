@@ -109,10 +109,9 @@ interface DashboardSettings {
 	// the server uses to reach workspace-shell panes.
 	remoteServer: boolean;
 	controlPort: number;
-	// Taskbar badge (Windows): mark the Obsidian taskbar button when a seat on the desk has
-	// finished a turn and has not been looked at; optionally flash that seat's window.
+	// Taskbar (Windows): each seat window gets its own taskbar button with a done dot, and
+	// the main window's button counts finished seats.
 	taskbarBadge: boolean;
-	taskbarFlash: boolean;
 }
 
 const DEFAULT_SETTINGS: DashboardSettings = {
@@ -124,7 +123,6 @@ const DEFAULT_SETTINGS: DashboardSettings = {
 	remoteServer: true,
 	controlPort: 8379,
 	taskbarBadge: true,
-	taskbarFlash: true,
 };
 
 // ── LWP CRM shapes (mirror lwp-crm cli.py --json) ──
@@ -232,8 +230,7 @@ export default class DashboardPlugin extends Plugin {
 		if (this.settings.remoteServer) setTimeout(() => runLauncher(this.remoteHost(), "--restart"), 1500);
 
 		this.badge = new TaskbarBadge(this.app,
-			() => `${this.remoteHost().claudeDir}/System Operations/session-registry.json`,
-			() => this.settings.taskbarFlash);
+			() => `${this.remoteHost().claudeDir}/System Operations/session-registry.json`);
 		if (this.settings.taskbarBadge) this.app.workspace.onLayoutReady(() => this.badge?.start());
 	}
 
@@ -392,29 +389,19 @@ class DashboardSettingTab extends PluginSettingTab {
 				});
 			});
 
-		containerEl.createEl("h2", { text: "Taskbar badge" });
+		containerEl.createEl("h2", { text: "Taskbar" });
 		containerEl.createEl("p", {
-			text: "Windows only. When a seat on the desk finishes a turn and you have not looked at it, the Obsidian taskbar button shows the last two digits of its session number. Several finished seats show a count instead. Looking at the seat clears it.",
+			text: "Windows only. A seat in its own window gets its own taskbar button, labelled with the last two digits of its session number. A green dot on it means the seat finished a turn and you have not looked at it. The main Obsidian button counts the finished seats. Looking at a seat clears it.",
 			cls: "setting-item-description",
 		});
 		new Setting(containerEl)
-			.setName("Show finished seats on the taskbar button")
+			.setName("Seat buttons and finished-seat count on the taskbar")
 			.addToggle(t => {
 				t.setValue(this.plugin.settings.taskbarBadge);
 				t.onChange(async v => {
 					this.plugin.settings.taskbarBadge = v;
 					await this.plugin.saveSettings();
 					if (v) this.plugin.badge?.start(); else this.plugin.badge?.stop();
-				});
-			});
-		new Setting(containerEl)
-			.setName("Flash the seat's window when it finishes")
-			.setDesc("Only when that window is not the one in focus.")
-			.addToggle(t => {
-				t.setValue(this.plugin.settings.taskbarFlash);
-				t.onChange(async v => {
-					this.plugin.settings.taskbarFlash = v;
-					await this.plugin.saveSettings();
 				});
 			});
 

@@ -40,10 +40,12 @@ The plugin owns the phone server and ships it: `remote-server/` in this repo is 
 - **Degrades on a buyer install:** `/desk` (the Obsidian-density render) needs `tools/render-preview.mjs` from this repo's source tree and shows "no render yet" without it; voice needs `tools/dictation` (operator-only) + ffmpeg and reports "not installed" otherwise.
 - **Ship:** `tools/vault-manifest.json` maps the installed plugin dir into the buyer channel (`vault_only.mapped`, excludes `data.json`); runtime files in `remote-server/` (`serve.pid`, `serve-err.log`, `shots/`, `__pycache__/`) are gitignored here and must stay out of the channel. `tools/dashboard/` ships as a `tools/` `only` entry (the server's data generator).
 
-## Taskbar badge (`src/taskbar-badge.ts`)
-- Windows only. Polls the seat files (`~/.omp/vault-seats/*.json`, `~/.claude/sessions/*.json`) every 2 s and badges on a desk seat's `busy` to `idle` change. It reads no page content. Seats already idle at plugin load never badge.
-- One waiting seat shows the last two digits of its session number (from `session-registry.json`; a dot when the vault has no registry). Two or more show a count in a second colour.
-- The overlay must be set on the main window and on every pop-out (`workspace.floatingSplit.children[].win.electronWindow`): the taskbar groups them under one button, and any one of them can be the window Windows draws.
+## Taskbar (`src/taskbar-badge.ts`)
+- Windows only. Polls the seat files (`~/.omp/vault-seats/*.json`, `~/.claude/sessions/*.json`) every 2 s and marks a desk seat on its `busy` to `idle` change. It reads no page content. Seats already idle at plugin load never mark.
+- **Seat buttons:** a pop-out window that holds a seat gets its own taskbar button. `setAppDetails({appId: "md.obsidian.seat.<n>"})` takes the window out of the Obsidian group, and `setIcon` draws a tile with the last two digits of the session number. A finished, unseen seat's tile carries a green dot. Giving the window back is `setAppDetails({appId: "md.obsidian"})` plus Obsidian's own icon from `app.getFileIcon(process.execPath)`; `stop()` does it for every window.
+- `md.obsidian` is the app id Obsidian's installer registers (`Get-StartApps`). If Obsidian changes it, given-back windows will not rejoin the group.
+- **Home button:** the main window keeps the Obsidian icon; its overlay counts finished, unseen seats. A seat with no session number yet (no registry row) stays under the home button.
+- A window with several seat tabs is named for the visible one; the dot covers any of them.
 - A crashed seat leaves an older file for the same session id. The newest file by mtime is the live one.
-- `flashFrame(false)` stops the flashing but Windows keeps the button highlighted until that window gets focus. Seen in a live test; do not try to clear it from code.
+- Nothing flashes. `flashFrame` was removed: Windows keeps a flashed button highlighted until its window gets focus, and code cannot clear it.
 - Test without touching seat files: set a desk seat's entry in `plugin.badge.status` to `"busy"` through `obsidian eval`; the next poll sees `busy` to `idle`.
