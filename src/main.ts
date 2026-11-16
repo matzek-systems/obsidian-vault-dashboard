@@ -1,5 +1,6 @@
 import { Plugin, ItemView, WorkspaceLeaf, TFile, setIcon, Notice, PluginSettingTab, Setting, App, FileSystemAdapter } from "obsidian";
 import { execFile, spawn } from "child_process";
+import { existsSync } from "fs";
 import { DashboardView } from "./operator-panel";
 import { ControlSocket, runLauncher, RemoteHost } from "./remote-control";
 import { resolveWorkDir, workRel } from "./workdir";
@@ -230,8 +231,20 @@ export default class DashboardPlugin extends Plugin {
 		if (this.settings.remoteServer) setTimeout(() => runLauncher(this.remoteHost(), "--restart"), 1500);
 
 		this.badge = new TaskbarBadge(this.app,
-			() => `${this.remoteHost().claudeDir}/System Operations/session-registry.json`);
+			() => `${this.remoteHost().claudeDir}/System Operations/session-registry.json`,
+			() => `${this.remoteHost().claudeDir}/System Operations/state/arrivals.json`);
 		if (this.settings.taskbarBadge) this.app.workspace.onLayoutReady(() => this.badge?.start());
+
+		// Arrivals queue: ask its sources (an outside agent's output) every five minutes. The
+		// tool records a failed source in the queue file itself; a vault without it is skipped.
+		const syncArrivals = () => {
+			const host = this.remoteHost();
+			const script = `${host.claudeDir}/tools/arrivals.py`;
+			if (!existsSync(script)) return;
+			execFile(host.pythonCmd, [script, "sync"], { cwd: host.claudeDir, windowsHide: true, timeout: 120_000 }, () => {});
+		};
+		this.app.workspace.onLayoutReady(syncArrivals);
+		this.registerInterval(window.setInterval(syncArrivals, 5 * 60_000));
 	}
 
 	onunload() {
