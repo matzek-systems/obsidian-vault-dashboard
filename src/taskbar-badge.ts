@@ -66,7 +66,19 @@ export class TaskbarBadge {
 	private appIcon: unknown = null;                  // Obsidian's own icon, to give a window back
 	private gem: ImageBitmap | null = null;           // the same icon, to draw seat buttons on
 
-	constructor(private app: App, private registryPath: () => string) {}
+	constructor(private app: App, private registryPath: () => string, private arrivalsPath: () => string) {}
+
+	/** Arrivals nobody has opened (tools/arrivals.py writes the file). No file means none. */
+	private newArrivals(): number {
+		try {
+			const data: unknown = JSON.parse(readFileSync(this.arrivalsPath(), "utf8"));
+			if (!data || typeof data !== "object" || !("items" in data) || !Array.isArray(data.items)) return 0;
+			const items: unknown[] = data.items;
+			return items.filter(i => i && typeof i === "object" && "status" in i && i.status === "new").length;
+		} catch {
+			return 0;
+		}
+	}
 
 	start(): void {
 		if (this.timer !== null || process.platform !== "win32") return;
@@ -179,19 +191,23 @@ export class TaskbarBadge {
 		return this.nums.get(uuid) ?? null;
 	}
 
-	/** The home button: how many seats are finished and unseen. */
+	/** The home button: finished, unseen seats plus arrivals nobody has opened. */
 	private renderHome(): void {
 		const uuids = [...this.waiting.entries()].sort((a, b) => b[1] - a[1]).map(([u]) => u);
-		if (uuids.length === 0) {
+		const arrivals = this.newArrivals();
+		const total = uuids.length + arrivals;
+		if (total === 0) {
 			if (this.homeShown !== "") this.paintHome(null, "");
 			this.homeShown = "";
 			return;
 		}
-		const named = uuids.map(u => this.sessionNumber(u) ?? "a seat").join(", ");
-		const desc = uuids.length === 1 ? `Done: ${named}` : `${uuids.length} seats are done: ${named}`;
+		const parts: string[] = [];
+		if (uuids.length > 0) parts.push(`done: ${uuids.map(u => this.sessionNumber(u) ?? "a seat").join(", ")}`);
+		if (arrivals > 0) parts.push(`${arrivals} arrived`);
+		const desc = parts.join("; ");
 		if (desc === this.homeShown) return;
 		this.homeShown = desc;
-		this.paintHome(this.homeIcon(uuids.length > 9 ? "9+" : String(uuids.length)), desc);
+		this.paintHome(this.homeIcon(total > 9 ? "9+" : String(total)), desc);
 	}
 
 	/** The overlay goes on the main window only: pop-outs without a seat share its button. */
