@@ -3,6 +3,7 @@ import { execFile, spawn } from "child_process";
 import { DashboardView } from "./operator-panel";
 import { ControlSocket, runLauncher, RemoteHost } from "./remote-control";
 import { resolveWorkDir, workRel } from "./workdir";
+import { TaskbarBadge } from "./taskbar-badge";
 
 const VIEW_TYPE = "vault-dashboard";
 const ICON = "layout-dashboard";
@@ -108,6 +109,10 @@ interface DashboardSettings {
 	// the server uses to reach workspace-shell panes.
 	remoteServer: boolean;
 	controlPort: number;
+	// Taskbar badge (Windows): mark the Obsidian taskbar button when a seat on the desk has
+	// finished a turn and has not been looked at; optionally flash that seat's window.
+	taskbarBadge: boolean;
+	taskbarFlash: boolean;
 }
 
 const DEFAULT_SETTINGS: DashboardSettings = {
@@ -118,6 +123,8 @@ const DEFAULT_SETTINGS: DashboardSettings = {
 	collapsed: {},
 	remoteServer: true,
 	controlPort: 8379,
+	taskbarBadge: true,
+	taskbarFlash: true,
 };
 
 // ── LWP CRM shapes (mirror lwp-crm cli.py --json) ──
@@ -184,6 +191,7 @@ interface ProjectData {
 export default class DashboardPlugin extends Plugin {
 	settings: DashboardSettings = DEFAULT_SETTINGS;
 	control: ControlSocket | null = null;
+	badge: TaskbarBadge | null = null;
 
 	remoteHost(): RemoteHost {
 		const base = ((this.app.vault.adapter as any).basePath as string).replace(/\\/g, "/");
@@ -222,12 +230,19 @@ export default class DashboardPlugin extends Plugin {
 		// 1.5 s late: on a plugin bounce, onunload's --stop is still terminating the old server;
 		// let it finish (and drop its pid file) before the new one starts.
 		if (this.settings.remoteServer) setTimeout(() => runLauncher(this.remoteHost(), "--restart"), 1500);
+
+		this.badge = new TaskbarBadge(this.app,
+			() => `${this.remoteHost().claudeDir}/System Operations/session-registry.json`,
+			() => this.settings.taskbarFlash);
+		if (this.settings.taskbarBadge) this.app.workspace.onLayoutReady(() => this.badge?.start());
 	}
 
 	onunload() {
 		this.control?.stop();
 		this.control = null;
 		if (this.settings.remoteServer) runLauncher(this.remoteHost(), "--stop");
+		this.badge?.stop();
+		this.badge = null;
 	}
 
 	async activateDashboard() {
@@ -374,6 +389,32 @@ class DashboardSettingTab extends PluginSettingTab {
 				t.onChange(async v => {
 					const n = parseInt(v.trim(), 10);
 					if (n > 1024 && n < 65536) { this.plugin.settings.controlPort = n; await this.plugin.saveSettings(); }
+				});
+			});
+
+		containerEl.createEl("h2", { text: "Taskbar badge" });
+		containerEl.createEl("p", {
+			text: "Windows only. When a seat on the desk finishes a turn and you have not looked at it, the Obsidian taskbar button shows the last two digits of its session number. Several finished seats show a count instead. Looking at the seat clears it.",
+			cls: "setting-item-description",
+		});
+		new Setting(containerEl)
+			.setName("Show finished seats on the taskbar button")
+			.addToggle(t => {
+				t.setValue(this.plugin.settings.taskbarBadge);
+				t.onChange(async v => {
+					this.plugin.settings.taskbarBadge = v;
+					await this.plugin.saveSettings();
+					if (v) this.plugin.badge?.start(); else this.plugin.badge?.stop();
+				});
+			});
+		new Setting(containerEl)
+			.setName("Flash the seat's window when it finishes")
+			.setDesc("Only when that window is not the one in focus.")
+			.addToggle(t => {
+				t.setValue(this.plugin.settings.taskbarFlash);
+				t.onChange(async v => {
+					this.plugin.settings.taskbarFlash = v;
+					await this.plugin.saveSettings();
 				});
 			});
 
