@@ -1,12 +1,11 @@
 import { Modal, Notice, WorkspaceLeaf, setIcon } from "obsidian";
-import { execFile } from "child_process";
-import { readFileSync } from "fs";
 import type DashboardPlugin from "./main";
 import { Arrival, DeskSeat, SeatWatch } from "./seat-watch";
 import { appWindows, electronWindowOf, remote } from "./electron-window";
 import { LayoutMode, layoutRects } from "./switcher-layout";
 import { GROUP_MODES, Row, groupRows, laneOfPath, matches } from "./switcher-model";
-import { WS_VIEW, listSeats, typeInto } from "./seat-send";
+import { WS_VIEW } from "./seat-send";
+import { SessionInfo, arrivalLine, jumpTo, sessionInfo, settleArrival, typeToSeat } from "./desk";
 
 /** Switcher: one list of everything open across every Obsidian window (seats, notes,
  *  arrivals), reachable from any of them. Each window's title bar gets a button, and the
@@ -75,8 +74,6 @@ export class Switcher {
 	}
 }
 
-interface SessionInfo { lane: string; focus: string }
-
 class SwitcherModal extends Modal {
 	private inputEl: HTMLInputElement;
 	private barEl: HTMLElement;
@@ -133,13 +130,13 @@ class SwitcherModal extends Modal {
 
 	private homeRows(): Row[] {
 		const app = this.plugin.app;
-		const info = this.sessionInfo();
+		const info = sessionInfo(this.plugin.remoteHost().claudeDir);
 		const rows: Row[] = [];
 		for (const a of this.watch.arrivals()) {
 			rows.push({ kind: "arrival", title: a.title || a.id, sub: a.source, lane: "", window: "", here: false, mark: "", keepOpen: true, run: () => this.route(a) });
 		}
 		for (const seat of this.watch.seats()) {
-			rows.push({ ...this.seatRow(seat, info), run: () => this.jump(seat.leaf) });
+			rows.push({ ...this.seatRow(seat, info), run: () => jumpTo(app, seat.leaf) });
 		}
 		app.workspace.iterateAllLeaves(leaf => {
 			const root = leaf.getRoot();
@@ -151,7 +148,7 @@ class SwitcherModal extends Modal {
 			const path = state && typeof state.file === "string" ? state.file : "";
 			rows.push({
 				kind: "note", title: leaf.getDisplayText(), sub: path.split("/").slice(0, -1).join("/"), lane: laneOfPath(path),
-				window: this.windowLabel(leaf), here: this.showingHere(leaf), mark: "", run: () => this.jump(leaf),
+				window: this.windowLabel(leaf), here: this.showingHere(leaf), mark: "", run: () => jumpTo(app, leaf),
 			});
 		});
 		const action = (title: string, mode: LayoutMode): Row => ({
@@ -171,7 +168,7 @@ class SwitcherModal extends Modal {
 
 	/** What can be done with one arrival: hand it to a seat, close it, park it. */
 	private routingRows(a: Arrival): Row[] {
-		const info = this.sessionInfo();
+		const info = sessionInfo(this.plugin.remoteHost().claudeDir);
 		const rows: Row[] = this.watch.seats().map(seat => ({
 			...this.seatRow(seat, info), group: "Hand it to a seat", keepOpen: true, run: () => this.handOver(a, seat),
 		}));
@@ -179,30 +176,11 @@ class SwitcherModal extends Modal {
 			kind: "action", group: "Or", title, sub, lane: "", window: "", here: false, mark: "", keepOpen: true, run,
 		});
 		rows.push(
-			other("Done", "Take it off the list", () => this.settle(a, "done")),
-			other("Later", "Park it; it stops counting", () => this.settle(a, "later")),
+			other("Done", "Take it off the list", () => settleArrival(this.plugin, a, "done", () => this.route(null))),
+			other("Later", "Park it; it stops counting", () => settleArrival(this.plugin, a, "later", () => this.route(null))),
 			other("Back", "", () => this.route(null)),
 		);
 		return rows;
-	}
-
-	/** Lane and focus per open session, from the dashboard's data file. No file: seats show bare. */
-	private sessionInfo(): Map<number, SessionInfo> {
-		const out = new Map<number, SessionInfo>();
-		try {
-			const file = `${this.plugin.remoteHost().claudeDir}/System Operations/state/dashboard-data.json`;
-			const data: unknown = JSON.parse(readFileSync(file, "utf8"));
-			if (!data || typeof data !== "object" || !("sessions" in data) || !Array.isArray(data.sessions)) return out;
-			const sessions: unknown[] = data.sessions;
-			for (const s of sessions) {
-				if (!s || typeof s !== "object" || !("n" in s) || typeof s.n !== "number") continue;
-				out.set(s.n, {
-					lane: "lane" in s && typeof s.lane === "string" ? s.lane : "",
-					focus: "focus" in s && typeof s.focus === "string" ? s.focus : "",
-				});
-			}
-		} catch { /* not generated yet in this vault */ }
-		return out;
 	}
 
 	private windowLabel(leaf: WorkspaceLeaf): string {
@@ -291,23 +269,6 @@ class SwitcherModal extends Modal {
 		this.close();
 	}
 
-	private jump(leaf: WorkspaceLeaf): void {
-		const workspace = this.plugin.app.workspace;
-		void workspace.revealLeaf(leaf);
-		const ew = electronWindowOf(leaf.view.containerEl.ownerDocument.defaultView);
-		if (ew) {
-			if (ew.isMinimized()) ew.restore();
-			ew.focus();
-		}
-		workspace.setActiveLeaf(leaf, { focus: true });
-		// A seat's terminal takes the keyboard only when its PaneController is told to.
-		const view = leaf.view;
-		if (!("pane" in view)) return;
-		const pane = view.pane;
-		if (!pane || typeof pane !== "object" || !("focus" in pane) || typeof pane.focus !== "function") return;
-		try { pane.focus(); } catch { /* no terminal in the seat yet */ }
-	}
-
 	private route(a: Arrival | null): void {
 		this.routing = a;
 		this.inputEl.value = "";
@@ -319,20 +280,9 @@ class SwitcherModal extends Modal {
 
 	/** Type the arrival's line into the seat's input, without Enter, and go there. */
 	private handOver(a: Arrival, seat: DeskSeat): void {
-		const app = this.plugin.app;
-		const target = listSeats(app).find(t => t.leaf === seat.leaf);
-		const line = `Arrival ${a.id} from ${a.source}: ${a.title}.${a.open ? ` Read it with: ${a.open}` : ""} When it is handled, run: python tools/arrivals.py done --id ${a.id}`;
-		const sent = target ? typeInto(app, target, line) : { ok: false, why: "the seat closed" };
+		const sent = typeToSeat(this.plugin.app, seat, arrivalLine(a));
 		if (!sent.ok) { new Notice(`Not handed over: ${sent.why}`); return; }
 		this.leave();
-	}
-
-	private settle(a: Arrival, verb: "done" | "later"): void {
-		const host = this.plugin.remoteHost();
-		execFile(host.pythonCmd, [`${host.claudeDir}/tools/arrivals.py`, verb, "--id", a.id], { cwd: host.claudeDir, windowsHide: true, timeout: 30_000 }, err => {
-			if (err) new Notice(`Arrival not marked ${verb}: ${err.message.slice(0, 120)}`);
-			this.route(null);
-		});
 	}
 
 	/** Lay out the windows on this window's screen: this one first, the rest left to right.

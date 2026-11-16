@@ -90,6 +90,20 @@ export class SeatWatch {
 		return out;
 	}
 
+	/** Sources the last sync could not check (the tool records each under `sources`). */
+	failedSources(): { name: string; error: string }[] {
+		const out: { name: string; error: string }[] = [];
+		try {
+			const data: unknown = JSON.parse(readFileSync(this.arrivalsPath(), "utf8"));
+			if (!data || typeof data !== "object" || !("sources" in data) || !data.sources || typeof data.sources !== "object") return out;
+			for (const [name, state] of Object.entries(data.sources)) {
+				if (!state || typeof state !== "object" || !("ok" in state) || state.ok !== false) continue;
+				out.push({ name, error: "error" in state && typeof state.error === "string" ? state.error : "" });
+			}
+		} catch { /* no queue file in this vault */ }
+		return out;
+	}
+
 	private tick(): void {
 		try {
 			const desk = this.deskSeats();

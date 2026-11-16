@@ -8,6 +8,7 @@ import { TaskbarBadge } from "./taskbar-badge";
 import { SeatWatch } from "./seat-watch";
 import { Switcher } from "./switcher";
 import type { GroupMode } from "./switcher-model";
+import { HomeView, HOME_VIEW, HOME_ICON } from "./home-view";
 
 const VIEW_TYPE = "vault-dashboard";
 const ICON = "layout-dashboard";
@@ -115,6 +116,8 @@ interface DashboardSettings {
 	// and arrivals. `switcherGroup` is how that list is grouped; the list itself changes it.
 	switcher: boolean;
 	switcherGroup: GroupMode;
+	// Home base: the panel in the main window's right sidebar with arrivals and seats.
+	homeBase: boolean;
 }
 
 const DEFAULT_SETTINGS: DashboardSettings = {
@@ -124,6 +127,7 @@ const DEFAULT_SETTINGS: DashboardSettings = {
 	collapsed: {},
 	remoteServer: true,
 	controlPort: 8379,
+	homeBase: true,
 	taskbarBadge: true,
 	switcher: true,
 	switcherGroup: "project",
@@ -199,10 +203,14 @@ export default class DashboardPlugin extends Plugin {
 			hotkeys: [{ modifiers: ["Alt"], key: "`" }],
 			callback: () => this.switcher?.toggle(),
 		});
+		this.registerView(HOME_VIEW, (leaf: WorkspaceLeaf) => new HomeView(leaf, this));
+		this.addRibbonIcon(HOME_ICON, "Open home base", () => void this.showHome(true));
+		this.addCommand({ id: "open-home-base", name: "Open home base", callback: () => void this.showHome(true) });
 		this.app.workspace.onLayoutReady(() => {
 			this.watch?.start();
 			if (this.settings.taskbarBadge) this.badge?.start();
 			if (this.settings.switcher) this.switcher?.start();
+			if (this.settings.homeBase) void this.showHome(false);
 		});
 
 		// Arrivals queue: ask its sources (an outside agent's output) every five minutes. The
@@ -243,6 +251,24 @@ export default class DashboardPlugin extends Plugin {
 		if (existing.length > 0) { workspace.revealLeaf(existing[0]); return; }
 		const leaf = workspace.getLeaf("tab");
 		await leaf.setViewState({ type: PROCESS_VIEW_TYPE, active: true });
+	}
+
+	/** Put the home base in the right sidebar. The first time, the sidebar opens at a third
+	 *  of the window; after that Obsidian remembers where the operator left it, and only
+	 *  `reveal` (the command, the ribbon icon) brings it forward. */
+	async showHome(reveal: boolean): Promise<void> {
+		const { workspace } = this.app;
+		const existing = workspace.getLeavesOfType(HOME_VIEW);
+		if (existing.length > 0) {
+			if (reveal) await workspace.revealLeaf(existing[0]);
+			return;
+		}
+		// Not `active`: opening the panel must not take the keyboard from a seat or a note.
+		await workspace.ensureSideLeaf(HOME_VIEW, "right", { active: false, reveal: true });
+		// Obsidian's typings do not declare the sidebar's setSize.
+		const side = workspace.rightSplit;
+		if ("setSize" in side && typeof side.setSize === "function") side.setSize(Math.round(window.innerWidth / 3));
+		workspace.requestSaveLayout();
 	}
 
 	async loadSettings() {
@@ -397,6 +423,22 @@ class DashboardSettingTab extends PluginSettingTab {
 					this.plugin.settings.switcher = v;
 					await this.plugin.saveSettings();
 					if (v) this.plugin.switcher?.start(); else this.plugin.switcher?.stop();
+				});
+			});
+
+		containerEl.createEl("h2", { text: "Home base" });
+		containerEl.createEl("p", {
+			text: "A panel in the right sidebar of the main window: what has arrived, every open seat, and a line to type to a seat. \"Open home base\" brings it forward.",
+			cls: "setting-item-description",
+		});
+		new Setting(containerEl)
+			.setName("Home base panel in the right sidebar")
+			.addToggle(t => {
+				t.setValue(this.plugin.settings.homeBase);
+				t.onChange(async v => {
+					this.plugin.settings.homeBase = v;
+					await this.plugin.saveSettings();
+					if (v) void this.plugin.showHome(true); else this.app.workspace.detachLeavesOfType(HOME_VIEW);
 				});
 			});
 
