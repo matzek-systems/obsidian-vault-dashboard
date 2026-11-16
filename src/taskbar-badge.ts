@@ -6,8 +6,9 @@ import { WS_VIEW } from "./seat-send";
 /** Taskbar (Windows): one button per seat window, and a notification count on the home button.
  *
  *  A seat in its own pop-out window leaves the Obsidian taskbar group and gets its own button:
- *  a tile with the last two digits of its session number ("31" for session 1131). When that seat
- *  finishes a turn and nobody has looked at it, the tile carries a green dot. Nothing flashes.
+ *  Obsidian's icon with the last two digits of its session number on a dark plate ("31" for
+ *  session 1131). When that seat finishes a turn and nobody has looked at it, a green dot with
+ *  a black ring sits in front of the icon. Nothing flashes.
  *
  *  The main window keeps the Obsidian icon. It is the home button: its overlay shows how many
  *  seats are finished and unseen, wherever they are open.
@@ -19,9 +20,9 @@ import { WS_VIEW } from "./seat-send";
 
 const POLL_MS = 2000;
 const REGISTRY_REREAD_MS = 30000;
-const HOME_COLOR = "#d97706";
-const SEAT_COLOR = "#6c4fd8";
-const DONE_COLOR = "#3ddc84";
+const HOME_COLOR = "#e8590c";
+const DONE_COLOR = "#35d07f";
+const INK = "#0b0b0b";
 /** Obsidian's taskbar identity on Windows (its installer's app id). A window given any other
  *  id leaves the Obsidian group; giving this one back returns it. */
 const OBSIDIAN_APP_ID = "md.obsidian";
@@ -37,8 +38,8 @@ interface ElectronWindow {
 }
 
 interface ElectronRemote {
-	nativeImage: { createFromDataURL(url: string): unknown };
-	app: { getFileIcon(path: string, options: { size: "large" }): Promise<unknown> };
+	nativeImage: { createFromDataURL(url: string): unknown; createFromBuffer(png: Buffer): unknown };
+	screen: { getPrimaryDisplay(): { scaleFactor: number } };
 }
 
 // Electron is not in this project's typings; these members are all this module uses.
@@ -63,12 +64,20 @@ export class TaskbarBadge {
 	private homeShown = "";
 	private styled = new Map<ElectronWindow, string>();   // seat windows with their own button -> what it shows
 	private appIcon: unknown = null;                  // Obsidian's own icon, to give a window back
+	private gem: ImageBitmap | null = null;           // the same icon, to draw seat buttons on
 
 	constructor(private app: App, private registryPath: () => string) {}
 
 	start(): void {
 		if (this.timer !== null || process.platform !== "win32") return;
-		void electron.remote.app.getFileIcon(process.execPath, { size: "large" }).then(icon => { this.appIcon = icon; });
+		// Obsidian's own icon ships inside its app archive; seat buttons are drawn on top of it.
+		if (this.appIcon === null && "resourcesPath" in process && typeof process.resourcesPath === "string") {
+			try {
+				const png = readFileSync(`${process.resourcesPath}/obsidian.asar/icon.png`);
+				this.appIcon = electron.remote.nativeImage.createFromBuffer(png);
+				void createImageBitmap(new Blob([png], { type: "image/png" })).then(bmp => { this.gem = bmp; });
+			} catch { /* no icon to draw on: seats stay under the Obsidian button */ }
+		}
 		this.paintHome(null, "");                       // drop any overlay a previous load left behind
 		this.tick();
 		this.timer = window.setInterval(() => this.tick(), POLL_MS);
@@ -182,7 +191,7 @@ export class TaskbarBadge {
 		const desc = uuids.length === 1 ? `Done: ${named}` : `${uuids.length} seats are done: ${named}`;
 		if (desc === this.homeShown) return;
 		this.homeShown = desc;
-		this.paintHome(this.tile(64, uuids.length > 9 ? "9+" : String(uuids.length), HOME_COLOR, false), desc);
+		this.paintHome(this.homeIcon(uuids.length > 9 ? "9+" : String(uuids.length)), desc);
 	}
 
 	/** The overlay goes on the main window only: pop-outs without a seat share its button. */
@@ -193,7 +202,8 @@ export class TaskbarBadge {
 	/** Every pop-out window that holds a seat gets its own taskbar button. Seats that sit as
 	 *  tabs in the main window stay under the home button. */
 	private renderSeatButtons(desk: Map<string, WorkspaceLeaf>): void {
-		if (this.appIcon === null) return;              // nothing to give a window back with yet
+		const gem = this.gem;
+		if (this.appIcon === null || gem === null) return;   // nothing to draw on or give a window back with
 		const want = new Map<ElectronWindow, { num: number; visible: boolean; done: boolean }>();
 		for (const [uuid, leaf] of desk) {
 			const el = leaf.view.containerEl;
@@ -213,7 +223,7 @@ export class TaskbarBadge {
 			const key = `${seat.num}|${seat.done}`;
 			if (this.styled.get(ew) === key) continue;
 			ew.setAppDetails({ appId: `${OBSIDIAN_APP_ID}.seat.${seat.num}` });
-			ew.setIcon(this.tile(256, String(seat.num % 100).padStart(2, "0"), SEAT_COLOR, seat.done));
+			ew.setIcon(this.seatIcon(gem, String(seat.num % 100).padStart(2, "0"), seat.done));
 			this.styled.set(ew, key);
 		}
 		for (const ew of [...this.styled.keys()]) {
@@ -229,22 +239,45 @@ export class TaskbarBadge {
 		ew.setAppDetails({ appId: OBSIDIAN_APP_ID });
 	}
 
-	/** A rounded tile with a short label; `done` adds the green dot under the label. */
-	private tile(size: number, label: string, color: string, done: boolean): unknown {
+	/** The count on the home button. Windows draws a taskbar overlay at 16 logical pixels, so it
+	 *  is drawn at exactly that many device pixels; any other size is resampled and blurs. */
+	private homeIcon(label: string): unknown {
+		const size = Math.round(16 * electron.remote.screen.getPrimaryDisplay().scaleFactor);
 		const c = document.createElement("canvas");
 		c.width = size; c.height = size;
 		const g = c.getContext("2d");
 		if (!g) return null;
-		const u = size / 64;
-		g.fillStyle = color;
-		g.beginPath(); g.roundRect(0, 0, size, size, 14 * u); g.fill();
+		const r = size / 2;
+		g.fillStyle = INK;
+		g.beginPath(); g.arc(r, r, r, 0, Math.PI * 2); g.fill();
+		g.fillStyle = HOME_COLOR;
+		g.beginPath(); g.arc(r, r, r - Math.max(1, size / 12), 0, Math.PI * 2); g.fill();
 		g.fillStyle = "#fff";
-		g.font = `bold ${(label.length > 1 ? 40 : 52) * u}px "Segoe UI", sans-serif`;
+		g.font = `bold ${Math.round(size * (label.length > 1 ? 0.5 : 0.68))}px "Segoe UI", sans-serif`;
 		g.textAlign = "center"; g.textBaseline = "middle";
-		g.fillText(label, size / 2, (done ? 27 : 35) * u);
+		g.fillText(label, r, r + size * 0.04);
+		return electron.remote.nativeImage.createFromDataURL(c.toDataURL("image/png"));
+	}
+
+	/** A seat's button: Obsidian's icon, the session label on a dark plate across the bottom,
+	 *  and, when the seat is finished and unseen, a green dot with a black ring in front. */
+	private seatIcon(gem: ImageBitmap, label: string, done: boolean): unknown {
+		const c = document.createElement("canvas");
+		c.width = 256; c.height = 256;
+		const g = c.getContext("2d");
+		if (!g) return null;
+		g.drawImage(gem, 0, 0, 256, 256);
+		g.fillStyle = "rgba(11, 11, 11, 0.86)";
+		g.beginPath(); g.roundRect(28, 138, 200, 110, 34); g.fill();
+		g.fillStyle = "#fff";
+		g.font = `bold 104px "Segoe UI", sans-serif`;
+		g.textAlign = "center"; g.textBaseline = "middle";
+		g.fillText(label, 128, 198);
 		if (done) {
+			g.fillStyle = INK;
+			g.beginPath(); g.arc(208, 48, 44, 0, Math.PI * 2); g.fill();
 			g.fillStyle = DONE_COLOR;
-			g.beginPath(); g.arc(size / 2, 53 * u, 7 * u, 0, Math.PI * 2); g.fill();
+			g.beginPath(); g.arc(208, 48, 34, 0, Math.PI * 2); g.fill();
 		}
 		return electron.remote.nativeImage.createFromDataURL(c.toDataURL("image/png"));
 	}
