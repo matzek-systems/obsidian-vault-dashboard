@@ -97,7 +97,8 @@ interface DashboardSettings {
 	// (the empties are filtered out → []).
 	tabs: string[];
 	openOnStartup: boolean;
-	// LWP Call-Day board: bridge to the lwp-crm CLI (state machine lives in ops.py).
+	// LWP Call-Day board: bridge to the lwp-crm CLI (state machine lives in ops.py). Empty
+	// until the user points it at a checkout: no machine path ships as a default.
 	lwpCrmDir: string;
 	pythonCmd: string;
 	// v5 lane view (SYS-485, schema 4): per-lane collapsed/open state for the
@@ -125,7 +126,7 @@ interface DashboardSettings {
 const DEFAULT_SETTINGS: DashboardSettings = {
 	tabs: [],
 	openOnStartup: false,
-	lwpCrmDir: "C:/Dev/lwp-crm",
+	lwpCrmDir: "",
 	pythonCmd: "python",
 	collapsed: {},
 	remoteServer: true,
@@ -470,7 +471,7 @@ class DashboardSettingTab extends PluginSettingTab {
 			.setName("lwp-crm directory")
 			.setDesc("Absolute path to the lwp-crm repo (contains cli.py).")
 			.addText(t => {
-				t.setPlaceholder("C:/Dev/lwp-crm");
+				t.setPlaceholder("path/to/lwp-crm");
 				t.setValue(this.plugin.settings.lwpCrmDir);
 				t.onChange(async v => {
 					this.plugin.settings.lwpCrmDir = v.trim();
@@ -951,6 +952,8 @@ class CallDayView extends ItemView {
 	private runCli(args: string[]): Promise<any> {
 		return new Promise((resolve, reject) => {
 			const dir = this.plugin.settings.lwpCrmDir;
+			// An empty cwd would run whatever cli.py sits in Obsidian's own folder.
+			if (!dir) { reject(new Error("The lwp-crm directory is not set.")); return; }
 			const py = this.plugin.settings.pythonCmd || "python";
 			execFile(py, ["cli.py", ...args], { cwd: dir, windowsHide: true, maxBuffer: 16 * 1024 * 1024 },
 				(err, stdout, stderr) => {
@@ -967,6 +970,7 @@ class CallDayView extends ItemView {
 	private runCliRaw(args: string[]): Promise<void> {
 		return new Promise((resolve) => {
 			const dir = this.plugin.settings.lwpCrmDir;
+			if (!dir) { resolve(); return; }
 			const py = this.plugin.settings.pythonCmd || "python";
 			execFile(py, ["cli.py", ...args], { cwd: dir, windowsHide: true }, () => resolve());
 		});
