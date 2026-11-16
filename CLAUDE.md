@@ -40,8 +40,12 @@ The plugin owns the phone server and ships it: `remote-server/` in this repo is 
 - **Degrades on a buyer install:** `/desk` (the Obsidian-density render) needs `tools/render-preview.mjs` from this repo's source tree and shows "no render yet" without it; voice needs `tools/dictation` (operator-only) + ffmpeg and reports "not installed" otherwise.
 - **Ship:** `tools/vault-manifest.json` maps the installed plugin dir into the buyer channel (`vault_only.mapped`, excludes `data.json`); runtime files in `remote-server/` (`serve.pid`, `serve-err.log`, `shots/`, `__pycache__/`) are gitignored here and must stay out of the channel. `tools/dashboard/` ships as a `tools/` `only` entry (the server's data generator).
 
+## Seat watch (`src/seat-watch.ts`)
+- One poller, shared by the taskbar and the switcher (`plugin.watch`). Every 2 s it reads the seat files (`~/.omp/vault-seats/*.json`, `~/.claude/sessions/*.json`) and marks a desk seat on its `busy` to `idle` change. It reads no page content. Seats already idle at plugin load never mark. `seats()` and `arrivals()` are the only reads; `onTick(fn)` runs a consumer after each poll.
+- `src/electron-window.ts` holds the Electron pieces both consumers use: `electronWindowOf(win)`, `appWindows(app)` (main window, then every pop-out), and `remote`.
+
 ## Taskbar (`src/taskbar-badge.ts`)
-- Windows only. Polls the seat files (`~/.omp/vault-seats/*.json`, `~/.claude/sessions/*.json`) every 2 s and marks a desk seat on its `busy` to `idle` change. It reads no page content. Seats already idle at plugin load never mark.
+- Windows only. Paints from the seat watch; it tracks no state of its own beyond what each button currently shows.
 - **Seat buttons:** a pop-out window that holds a seat gets its own taskbar button. `setAppDetails({appId: "md.obsidian.seat.<n>"})` takes the window out of the Obsidian group. `setIcon` draws Obsidian's own icon (`<resources>/obsidian.asar/icon.png`, 512px, read once at start) with the last two digits of the session number on a dark plate across the bottom. A finished, unseen seat adds a green dot with a black ring at the top right. Giving the window back is `setAppDetails({appId: "md.obsidian"})` plus the same icon; `stop()` does it for every window.
 - `md.obsidian` is the app id Obsidian's installer registers (`Get-StartApps`). If Obsidian changes it, given-back windows will not rejoin the group.
 - **Home button:** the main window keeps the Obsidian icon; its overlay counts finished, unseen seats. Windows shows a taskbar overlay at 16 logical pixels (23 device pixels at this machine's 1.425 scale), so the count is drawn at that size. Overlays drawn at 16, 23, 32 and 64 px looked the same on screen: the slot size is the limit, not the source image. A seat with no session number yet (no registry row) stays under the home button.
@@ -50,7 +54,19 @@ The plugin owns the phone server and ships it: `remote-server/` in this repo is 
 - A window with several seat tabs is named for the visible one; the dot covers any of them.
 - A crashed seat leaves an older file for the same session id. The newest file by mtime is the live one.
 - Nothing flashes. `flashFrame` was removed: Windows keeps a flashed button highlighted until its window gets focus, and code cannot clear it.
-- Test without touching seat files: set a desk seat's entry in `plugin.badge.status` to `"busy"` through `obsidian eval`; the next poll sees `busy` to `idle`.
+- Test without touching seat files: set a desk seat's entry in `plugin.watch.status` to `"busy"` through `obsidian eval`; the next poll sees `busy` to `idle`.
+
+## Switcher (`src/switcher.ts`, `switcher-model.ts`, `switcher-layout.ts`)
+- One list of every open seat, note and arrival across all windows. Opened by a fourth title-bar button in each window (`.vd-sw-btn`, prepended to `.titlebar-button-container.mod-right`) or by the command `open-switcher` (default Alt+`).
+- **Title-bar room:** Obsidian reserves `--frame-right-space: 126px` for its three 44px buttons. The body class `vd-switcher` raises it to 170px, so the tab strip moves left of the new button. The class is added per window and removed in `stop()`.
+- **Which window the list opens in:** Obsidian's `Modal.open()` appends to `activeWindow`, so the list appears in the window that has focus. Nothing in the switcher picks a window.
+- **The hotkey works inside a seat:** Obsidian's keymap listens on capture and cancels the event before the terminal sees it (checked with a synthetic Alt+` on a seat's `.xterm-helper-textarea`).
+- **Grouping** (`settings.switcherGroup`: project, kind, window) is changed from the list itself (chips, or Tab) and saved with `saveData`, not `saveSettings()` (that re-renders every dashboard). Project comes from `dashboard-data.json` `sessions[].lane` for seats and from the path for notes (`laneOfPath`).
+- **Jump:** `revealLeaf`, the Electron window's `restore()` and `focus()`, `setActiveLeaf`, then the seat's `pane.focus()` (a terminal takes the keyboard only when its PaneController is told to).
+- **Arrivals route, they are not answered here** (first version of the home tray): hand to a seat (typed into its input without Enter through `typeInto`, which refuses a seat whose input holds text), Done, or Later (`tools/arrivals.py`).
+- **Arrange** moves only the windows on the screen the list was opened on; minimized windows and windows on another screen stay put. `layoutRects` is pure.
+- **Privacy veil:** elements with `vd-sw-private` (titles of notes and arrivals, focus text, project names, the input) blur when the main window's body has `privacy-veil`. Session numbers stay readable, matching workspace-shell's title contract.
+- **Testing in the running app without disturbing the operator:** open the list in a window that does not have focus by setting `activeWindow`/`activeDocument` around `plugin.switcher.toggle()`, and swap `electronWindow.setBounds` / `focus` for recorders before calling `arrange` or choosing a row. Photograph with `electronWindow.webContents.capturePage()`; take the frame twice, the first can be one paint behind.
 
 ## Arrivals (`tools/arrivals.py` in the vault)
 - The home button adds unopened arrivals (`System Operations/state/arrivals.json`, items with `status: new`) to its count. The plugin reads the file and never imports the tool.

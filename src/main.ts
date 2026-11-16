@@ -5,6 +5,9 @@ import { DashboardView } from "./operator-panel";
 import { ControlSocket, runLauncher, RemoteHost } from "./remote-control";
 import { resolveWorkDir, workRel } from "./workdir";
 import { TaskbarBadge } from "./taskbar-badge";
+import { SeatWatch } from "./seat-watch";
+import { Switcher } from "./switcher";
+import type { GroupMode } from "./switcher-model";
 
 const VIEW_TYPE = "vault-dashboard";
 const ICON = "layout-dashboard";
@@ -113,6 +116,10 @@ interface DashboardSettings {
 	// Taskbar (Windows): each seat window gets its own taskbar button with a done dot, and
 	// the main window's button counts finished seats.
 	taskbarBadge: boolean;
+	// Switcher: a button in every window's title bar opens one list of all open seats, notes
+	// and arrivals. `switcherGroup` is how that list is grouped; the list itself changes it.
+	switcher: boolean;
+	switcherGroup: GroupMode;
 }
 
 const DEFAULT_SETTINGS: DashboardSettings = {
@@ -124,6 +131,8 @@ const DEFAULT_SETTINGS: DashboardSettings = {
 	remoteServer: true,
 	controlPort: 8379,
 	taskbarBadge: true,
+	switcher: true,
+	switcherGroup: "project",
 };
 
 // ── LWP CRM shapes (mirror lwp-crm cli.py --json) ──
@@ -191,6 +200,8 @@ export default class DashboardPlugin extends Plugin {
 	settings: DashboardSettings = DEFAULT_SETTINGS;
 	control: ControlSocket | null = null;
 	badge: TaskbarBadge | null = null;
+	watch: SeatWatch | null = null;
+	switcher: Switcher | null = null;
 
 	remoteHost(): RemoteHost {
 		const base = ((this.app.vault.adapter as any).basePath as string).replace(/\\/g, "/");
@@ -230,10 +241,21 @@ export default class DashboardPlugin extends Plugin {
 		// let it finish (and drop its pid file) before the new one starts.
 		if (this.settings.remoteServer) setTimeout(() => runLauncher(this.remoteHost(), "--restart"), 1500);
 
-		this.badge = new TaskbarBadge(this.app,
+		const watch = this.watch = new SeatWatch(this.app,
 			() => `${this.remoteHost().claudeDir}/System Operations/session-registry.json`,
 			() => `${this.remoteHost().claudeDir}/System Operations/state/arrivals.json`);
-		if (this.settings.taskbarBadge) this.app.workspace.onLayoutReady(() => this.badge?.start());
+		this.badge = new TaskbarBadge(watch);
+		this.switcher = new Switcher(this, watch);
+		this.addCommand({
+			id: "open-switcher", name: "Switch seat, note or window",
+			hotkeys: [{ modifiers: ["Alt"], key: "`" }],
+			callback: () => this.switcher?.toggle(),
+		});
+		this.app.workspace.onLayoutReady(() => {
+			this.watch?.start();
+			if (this.settings.taskbarBadge) this.badge?.start();
+			if (this.settings.switcher) this.switcher?.start();
+		});
 
 		// Arrivals queue: ask its sources (an outside agent's output) every five minutes. The
 		// tool records a failed source in the queue file itself; a vault without it is skipped.
@@ -251,8 +273,12 @@ export default class DashboardPlugin extends Plugin {
 		this.control?.stop();
 		this.control = null;
 		if (this.settings.remoteServer) runLauncher(this.remoteHost(), "--stop");
+		this.switcher?.stop();
+		this.switcher = null;
 		this.badge?.stop();
 		this.badge = null;
+		this.watch?.stop();
+		this.watch = null;
 	}
 
 	async activateDashboard() {
@@ -415,6 +441,22 @@ class DashboardSettingTab extends PluginSettingTab {
 					this.plugin.settings.taskbarBadge = v;
 					await this.plugin.saveSettings();
 					if (v) this.plugin.badge?.start(); else this.plugin.badge?.stop();
+				});
+			});
+
+		containerEl.createEl("h2", { text: "Switcher" });
+		containerEl.createEl("p", {
+			text: "One list of every open seat, note and arrival across all windows. A button beside minimize in each window opens it, and so does the \"Switch seat, note or window\" command (Alt+` unless you change it under Hotkeys). Grouping is changed in the list itself.",
+			cls: "setting-item-description",
+		});
+		new Setting(containerEl)
+			.setName("Switcher button in every window's title bar")
+			.addToggle(t => {
+				t.setValue(this.plugin.settings.switcher);
+				t.onChange(async v => {
+					this.plugin.settings.switcher = v;
+					await this.plugin.saveSettings();
+					if (v) this.plugin.switcher?.start(); else this.plugin.switcher?.stop();
 				});
 			});
 
