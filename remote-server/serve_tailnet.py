@@ -49,6 +49,7 @@ import seat_bridge
 import voice    # sibling module: focus / send / keys / screen on a desk pane via `obsidian eval`
 import feed           # sibling module: transcript -> chat turns with a byte cursor
 import launch         # sibling module: lifecycle + front-door/push status (shared with the CLI + dashboard)
+import apps           # sibling module: the Apps tab (SYS-558); the apps themselves ship in their own plugins
 
 sys.path.insert(0, str(vaultpath.DASHBOARD))
 try:
@@ -59,7 +60,29 @@ except Exception:
 
 def _jsonl_for(n) -> str | None:
     try:
-        return dict(_seat_state_mod._live_seats()).get(int(n)) if _seat_state_mod else None
+        jp = dict(_seat_state_mod._live_seats()).get(int(n)) if _seat_state_mod else None
+    except Exception:
+        jp = None
+    return jp or _omp_view_for(n)
+
+
+def _omp_view_for(n) -> str | None:
+    """An omp seat's transcript as the feed reads it. `_live_seats` skips omp rows (their schema is
+    not Claude Code's), which left every omp seat on the phone with no scrollback and no chat
+    (operator, session 1134). `omp_cc_view` keeps a Claude Code-shaped copy per omp session;
+    refresh it when the omp file is newer (about 0.2 s), so a 2.5 s poll sees new turns."""
+    try:
+        import omp_cc_view
+        from session_identity import is_omp_row
+        reg = json.loads((vaultpath.CLAUDE_DIR / "System Operations" / "session-registry.json").read_text(encoding="utf-8"))
+        row = (reg.get("sessions") or {}).get(str(int(n))) or {}
+        src = row.get("jsonl")
+        if not (is_omp_row(row) and src and os.path.exists(src)):
+            return None
+        view = omp_cc_view.view_path(os.path.basename(src).rsplit("_", 1)[-1][:-6])
+        if not os.path.exists(view) or os.path.getmtime(src) > os.path.getmtime(view):
+            view = omp_cc_view.refresh(src) or view
+        return view if os.path.exists(view) else None
     except Exception:
         return None
 
@@ -613,12 +636,56 @@ def attention_cycle():
     _flush_pushed(seen, now)
 
 
+class PhoneAppHost:
+    """What an installed plugin's phone_app.py gets from this server (apps.py has the contract)."""
+    HTML = HTML
+    MAX_BURST = MAX_BURST
+    state_dir = STATE_DIR
+    h = staticmethod(phone_render.h)
+
+    @staticmethod
+    def shell(title: str, body: str) -> bytes:
+        return phone_render._shell(title, body, _load_json(DATA, {}), "apps", back="/apps")
+
+    @staticmethod
+    def push(title: str, body: str, url: str, tag: str) -> None:
+        """A phone notification, under the operator's notify setting ("off" sends nothing)."""
+        level, _ = _prefs()
+        if level == "off":
+            return
+        res = send_push(title, body, url, tag)
+        _push_log.append({"t": time.time(), "title": title, "res": res})
+
+    @staticmethod
+    def log(entry: dict) -> None:
+        _push_log.append({"t": time.time(), **entry})
+
+
+def apps_cycle():
+    for mod in apps.load(PhoneAppHost.log):
+        fn = getattr(mod, "poll", None)
+        if not fn:
+            continue
+        try:
+            fn(PhoneAppHost)
+        except Exception as e:
+            PhoneAppHost.log({"error": f"app {mod.APP['id']}: " + str(e)[:150]})
+
+
+def start_app_threads():
+    for mod in apps.load(PhoneAppHost.log):
+        fn = getattr(mod, "background", None)
+        if fn:
+            threading.Thread(target=fn, args=(PhoneAppHost,), daemon=True, name=f"app-{mod.APP['id']}").start()
+
+
 def watcher():
     while True:
         try:
             attention_cycle()
         except Exception as e:
             _push_log.append({"t": time.time(), "error": str(e)[:160]})
+        apps_cycle()
         time.sleep(POLL_S)
 
 # ---------------------------------------------------------------- self status (session 942)
@@ -709,8 +776,13 @@ class H(BaseHTTPRequestHandler):
             out["state"], out["detail"] = st.get("state"), st.get("detail")
             self._send(json.dumps(out).encode(), "application/json; charset=utf-8")
         elif re.match(r"^/pane/[0-9a-f]{8,32}/screen$", p):
-            ok, txt = seat_bridge.screen("leaf:" + p.split("/")[2])
-            self._send((txt if ok else f"[{txt}]").encode("utf-8"), "text/plain; charset=utf-8")
+            leaf = p.split("/")[2]
+            ok, txt = seat_bridge.screen("leaf:" + leaf)
+            # s1005: a seat launched from the phone has no session number until /startup claims one;
+            # once it does, tell the mirror page so it can hand over to the /seat/<n> chat view
+            n = next((x.get("n") for x in _panes() if x.get("leaf") == leaf), None)
+            self._send((txt if ok else f"[{txt}]").encode("utf-8"), "text/plain; charset=utf-8",
+                       extra={"X-Seat-N": str(n)} if n else None)
         elif re.match(r"^/pane/[0-9a-f]{8,32}$", p):
             leaf = p.split("/")[2]
             info = next((x for x in seat_bridge.desk_panes() if x.get("leaf") == leaf), None)
@@ -732,6 +804,22 @@ class H(BaseHTTPRequestHandler):
         elif p == "/processes":
             self._send(head + phone_render.page("processes", _load_json(DATA, {}), proc=_load_json(PROC, {}),
                                                 remote=remote_status()), HTML)
+        elif p == "/apps":
+            self._send(head + phone_render.apps_list(_load_json(DATA, {}), apps.rows()), HTML)
+        elif p.startswith("/apps/"):
+            app_id, _, rest = p[6:].partition("/")
+            mod = apps.find(app_id)
+            out = None
+            if mod:
+                try:
+                    out = mod.page(("/" + rest) if rest else "", PhoneAppHost)
+                except Exception as e:
+                    PhoneAppHost.log({"error": f"app {app_id}: " + str(e)[:150]})
+            if not out:
+                self.send_error(404)
+            else:
+                body, ctype = out
+                self._send((head + body) if ctype == HTML else body, ctype)
         elif p == "/shell":
             self._send(SHELL_HTML.encode("utf-8"), HTML)
         elif p == "/status.json":
@@ -887,11 +975,13 @@ class H(BaseHTTPRequestHandler):
         else:
             self.send_error(404)
 
-    def _send(self, body: bytes, ctype: str):
+    def _send(self, body: bytes, ctype: str, extra: dict | None = None):
         self.send_response(200)
         self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
         if ctype.startswith("application/javascript"):
             self.send_header("Service-Worker-Allowed", "/")
         self.end_headers()
@@ -909,6 +999,7 @@ def main():
     if not (a.bind == "127.0.0.1" or a.bind.startswith("100.")):
         sys.exit("refusing to bind outside loopback / the tailnet range")
     threading.Thread(target=watcher, daemon=True, name="attention-watcher").start()
+    start_app_threads()
     ThreadingHTTPServer((a.bind, a.port), H).serve_forever()
 
 

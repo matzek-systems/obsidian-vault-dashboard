@@ -346,12 +346,17 @@ COMPOSER_JS = """
     document.documentElement.style.setProperty('--cb',(comp.offsetHeight+12)+'px');
     if(was&&document.activeElement!==ta){window.scrollTo(0,document.body.scrollHeight);}}).observe(comp);}
   // iOS lays fixed elements against the layout viewport, which the keyboard does not shrink: the bar
-  // would sit behind the keyboard. Pin it to the visual viewport's bottom edge instead.
+  // would sit behind the keyboard. Pin it to the visual viewport's bottom edge instead, and add the
+  // keyboard's height to the page's bottom room (--kb), or the last bubbles stay under the keyboard
+  // with no way to scroll them up (operator, session 1134, from the phone).
   var vv=window.visualViewport;
-  if(comp&&vv){var pin=function(){var off=Math.max(0,Math.round(window.innerHeight-vv.height-vv.offsetTop));comp.style.bottom=off+'px';};
+  if(comp&&vv){var lastOff=-1,pin=function(){var off=Math.max(0,Math.round(window.innerHeight-vv.height-vv.offsetTop));
+      comp.style.bottom=off+'px';if(off===lastOff){return;}var was=near();lastOff=off;
+      document.documentElement.style.setProperty('--kb',off+'px');
+      if(was){window.scrollTo(0,document.body.scrollHeight);}};
     vv.addEventListener('resize',pin);vv.addEventListener('scroll',pin);pin();}
   var fb=document.getElementById('fb');
-  if(fb){fb.onclick=function(){post('focus').then(function(j){toast(j.ok?'focused on desk':'focus failed: '+j.msg,!j.ok);});};}
+  if(fb){fb.onclick=function(){post('focus').then(function(j){toast(j.ok?'shown on the desk screen':'could not show it on the desk: '+j.msg,!j.ok);});};}
 })();
 </script>"""
 
@@ -370,7 +375,7 @@ def composer(base: str, mode: str, placeholder: str, open_link: str = "") -> str
     # Send button; no status row: state is a live line in the stream, transient messages toast.
     # Same evening, second pass: Esc next to the field was "inconveniently placed", so the photo
     # upload and Escape fold into one "..." menu; the dots light up while the seat works.
-    return ('<style>.nav{display:none}.composer{bottom:0}body{padding-bottom:var(--cb,84px)}</style>'
+    return ('<style>.nav{display:none}.composer{bottom:0}body{padding-bottom:calc(var(--cb,84px) + var(--kb,0px))}</style>'
             '<div class="composer">'
             f'<form id="cf" class="cform"><textarea id="ct" rows="1" enterkeyhint="send" placeholder="{h(placeholder)}"></textarea>'
             f'<button type="button" class="ibtn mic" id="micb" aria-label="Hold to talk" title="Hold to talk">{MIC_SVG}</button>'
@@ -438,7 +443,7 @@ def seat_url(n) -> str:
 import vaultpath
 
 VAULT_NAME = vaultpath.VAULT_NAME
-ROADMAPS_DIR = "00_System/AI/Claude/Roadmaps"
+ROADMAPS_DIR = f"{vaultpath.WORK_REL}/Roadmaps"
 ACTIVE_DAYS = 10  # day-based active window (s984): session numbers stall when mining lags; days don't
 _TERMINAL = {"done", "killed", "superseded", "dormant", "deferred"}
 
@@ -680,8 +685,8 @@ def thread_for_seat(d, n):
     return None
 
 
-NAV = (("home", "/", "Board"), ("seats", "/seats", "Seats"), ("processes", "/processes", "Processes"),
-       ("setup", "/setup", "Settings"))
+NAV = (("home", "/", "Board"), ("seats", "/seats", "Seats"), ("apps", "/apps", "Apps"),
+       ("processes", "/processes", "Processes"), ("setup", "/setup", "Settings"))
 
 # Per-request desk pane list (set by page()) so every view, not just /seats, can tell which live
 # seats sit in a workspace-shell pane on the desk. The sidebar and the home Seats band read it.
@@ -1281,7 +1286,7 @@ def seat_chat(d, n, uuid=None, on_desk=False) -> bytes:
         sid = b[4:] if b.startswith("cse_") else b
         open_link = f'<a class="btn alt" href="https://claude.ai/code/session_{h(sid)}" target="_blank" rel="noopener">Claude</a>'
     kv.append('<div class="kv"><div class="k">Desk</div><div class="v acts" style="padding:6px 0 0;border:0">'
-              f'<button type="button" class="btn alt" id="fb">Focus desk</button>{open_link}</div></div>')
+              f'<button type="button" class="btn alt" id="fb">Show on computer</button>{open_link}</div></div>')
     desk_note = "" if on_desk else ('<div class="note">Not in a workspace-shell pane on the desk: reading works, sending will fail.</div>'
                                     + resume_btn(n) + RESUME_JS)
     body = (f'<details class="meta card"><summary>{h(seat_label(d, s)[0])} {chip(seat_lane(d, s))}</summary>{"".join(kv)}</details>'
@@ -1360,6 +1365,20 @@ def seats_body(d, panes, title="Claude seats") -> str:
 
 def seats_with_panes(d, panes) -> bytes:
     return _shell("Seats", seats_body(d, panes), d, "seats")
+
+
+# ---------------------------------------------------------------- apps (SYS-558)
+
+def apps_list(d, rows) -> bytes:
+    """The Apps tab: one row per app an installed plugin supplies (apps.rows())."""
+    out = []
+    for r in rows:
+        m = "".join(f'<span class="st {h(c)}">{h(t)}</span>' if c else f'<span>{h(t)}</span>' for t, c in r["chips"])
+        out.append(f'<a class="row" href="/apps/{h(r["id"])}"><div class="t">{h(r["title"])}</div>'
+                   f'<div class="x">{h(r["blurb"])}</div><div class="m">{m}</div></a>')
+    body = (f'<div class="band"><h2>Apps</h2><div class="card">'
+            + ("".join(out) or '<div class="empty">No app installed on this vault.</div>') + "</div></div>")
+    return _shell("Apps", body, d, "apps")
 
 
 def page(kind, d, proc=None, arg=None, extra="", bridge=None, uuid=None, panes=None, on_desk=False, info=None, remote=None) -> bytes:
