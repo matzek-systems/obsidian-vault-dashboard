@@ -214,7 +214,7 @@ class SwitcherModal extends Modal {
 
 		this.listEl.empty();
 		this.rowEls = [];
-		if (this.shown.length === 0) this.listEl.createDiv({ cls: "vd-sw-empty", text: "Nothing matches." });
+		if (this.shown.length === 0) this.listEl.createDiv({ cls: "vd-sw-empty", text: "Nothing matches" });
 		for (const g of groups) {
 			// Project names are client names; the other group names are fixed words.
 			this.listEl.createDiv({ cls: this.routing === null && mode === "project" ? "vd-sw-group vd-sw-private" : "vd-sw-group", text: g.name });

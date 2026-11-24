@@ -167,7 +167,7 @@ ${hover ? `<script>${arcHoverJs.replace(/<\/script>/g, "<\\/script>")}</script>
 <div class="preview-page">
   <div class="vault-dashboard op-panel" style="width:${width}px">
     <div class="op-wrap">
-      <div class="op-top"><span class="op-gen">${genLine}</span><button class="op-btn">↻</button></div>
+      <div class="op-top"><span class="op-gen">${genLine}</span><button class="op-btn" aria-label="Regenerate now">${R.icon("refresh-cw")}</button></div>
       <div class="op-cal-wrap">${calHtml}</div>
       <div class="op-tabs">${tabsHtml}</div>
       <div class="op-board">${boardHtml}</div>

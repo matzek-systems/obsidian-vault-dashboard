@@ -27,7 +27,7 @@
 // The fields come from the per-lane WI lists already in the JSON (wiIndex);
 // the thread rows themselves carry only id + status + task counts.
 
-import { Any, esc, actTxt, sendBtn } from "./common";
+import { Any, esc, actTxt, sendBtn, icon, iconBtn } from "./common";
 
 export const EVENT_LABEL: Record<string, string> = {
 	shipped: "shipped",
@@ -92,7 +92,7 @@ export function renderThreadTabs(data: Any, tab: string | null, order: string[] 
 	const one = (label: string, lane: string, n: number, live: number) =>
 		`<span class="tab${(tab || "") === lane ? " on" : ""}" data-act="tab" data-lane="${esc(lane)}">${esc(label)}`
 		+ `${live ? `<span class="dot"></span>` : ""}<span class="n">${n}</span></span>`;
-	return one("ALL", "", total, liveTotal) + lanes.map((l) => one(l.lane === "_System" ? "System" : l.lane, l.lane, l.n, l.live)).join("");
+	return one("All", "", total, liveTotal) + lanes.map((l) => one(l.lane === "_System" ? "System" : l.lane, l.lane, l.n, l.live)).join("");
 }
 
 /** id → WI record, merged from every lane's working list (`wis`: due_in,
@@ -127,7 +127,7 @@ export function chipExtra(w: Any | undefined): { badge: string; title: string; f
 		tips.push(due === 0 ? "due today" : `due in ${due}d`);
 	}
 	if (w.flip_me) {
-		badge += `<i class="tb flip">✓</i>`;
+		badge += `<i class="tb flip">${icon("check")}</i>`;
 		tips.push(`all ${w.tasks_done ?? "?"}/${w.tasks_total ?? "?"} ticked · close it?`);
 	}
 	const wo = w.waiting_on;
@@ -213,13 +213,13 @@ function noteHtml(r: Any): string {
 	const note = r.op_note && r.op_note.text ? String(r.op_note.text) : "";
 	const summary = r.summary ? String(r.summary) : "";
 	const display = note
-		? `<div class="thr-note" data-act="note-edit" title="click to edit">📝 <span class="thr-note-txt">${esc(note)}</span></div>`
+		? `<div class="thr-note" data-act="note-edit" title="Click to edit">${icon("sticky-note")}<span class="thr-note-txt">${esc(note)}</span></div>`
 		: "";
 	const editor = `<div class="thr-note-editor" hidden>`
-		+ (summary ? `<div class="thr-summary" title="the mined session summary">${esc(summary)}</div>` : "")
-		+ `<textarea class="thr-note-input" rows="3" placeholder="add a note — call outcomes, next moves, context…">${esc(note)}</textarea>`
-		+ `<div class="thr-note-btns"><button class="thr-btn note-save" data-act="note-save">save</button>`
-		+ `<button class="thr-btn note-cancel" data-act="note-cancel">cancel</button></div>`
+		+ (summary ? `<div class="thr-summary" title="The mined session summary">${esc(summary)}</div>` : "")
+		+ `<textarea class="thr-note-input" rows="3" placeholder="Add a note">${esc(note)}</textarea>`
+		+ `<div class="thr-note-btns"><button class="thr-btn note-save" data-act="note-save">Save</button>`
+		+ `<button class="thr-btn note-cancel" data-act="note-cancel">Cancel</button></div>`
 		+ `</div>`;
 	return display + editor;
 }
@@ -258,16 +258,16 @@ export function renderThreadRow(r: Any, showLane: boolean, idx: Map<string, Any>
 	const lane = showLane && r.lane ? `<span class="thr-lane">${esc(r.lane === "_System" ? "System" : r.lane)}</span>` : "";
 	const stream = r.stream ? `<span class="thr-stream" title="stream (Threads.md)">${esc(r.stream)}</span>` : "";
 	const recur = r.recurring
-		? `<span class="thr-recur" title="3+ sessions inside 10 days outside every declared thread">recurring — declare a thread?</span>`
+		? `<span class="thr-recur" title="3+ sessions inside 10 days outside every declared thread">recurring: declare a thread?</span>`
 		: "";
 	const label = isNew
 		? `<span class="thr-lbl new">new thread</span><span class="thr-focus">${esc(r.label || "")}</span>`
 		: `<span class="thr-lbl" data-arc="${esc(r.id)}">${esc(r.label || r.id)}</span>${stream}${recur}`;
 	const age = r.age_days != null ? `<span class="thr-age${r.age_days >= 10 ? " old" : ""}">${esc(r.age_days)}d</span>` : "";
 	const btns = sendBtn()
-		+ `<button class="thr-btn" data-act="pickup" title="copy the pickup prompt">⧉</button>`
-		+ (isNew ? "" : `<button class="thr-btn" data-act="note" title="add / edit a note">✎</button>`)
-		+ (isNew ? "" : `<button class="thr-btn" data-act="close" title="close this thread">✕</button>`);
+		+ iconBtn("thr-btn", "pickup", "copy", "Copy the pickup prompt")
+		+ (isNew ? "" : iconBtn("thr-btn", "note", "pencil", "Add or edit a note"))
+		+ (isNew ? "" : iconBtn("thr-btn", "close", "x", "Close this thread"));
 	return `<div class="thr-row${live ? " live" : ""}${isNew ? " new" : ""}" data-thr="${esc(r.id)}" data-pickup="${esc(r.pickup || "")}">`
 		+ `<div class="thr-main">${label}${lane}</div>`
 		+ `<div class="thr-meta">${wiChips(r, idx)}${age}${btns}</div>`
@@ -308,14 +308,14 @@ function seatLine(r: Any, showLane: boolean, idx: Map<string, Any>): string {
 		+ liveChip(e) + lane
 		+ `<span class="thr-focus">${esc(r.label || "")}</span>${decl}`
 		+ `<span class="thr-smeta">${wiChips(r, idx)}${sendBtn()}`
-		+ `<button class="thr-btn" data-act="pickup" title="copy the pickup prompt">⧉</button></span></div>`;
+		+ iconBtn("thr-btn", "pickup", "copy", "Copy the pickup prompt") + `</span></div>`;
 }
 
 /** Live seats whose work joins no open thread, one line each (session 975). */
 export function renderSeatStrip(rows: Any[], showLane: boolean, idx: Map<string, Any>): string {
 	if (!rows.length) return "";
 	const lines = rows.map((r) => seatLine(r, showLane, idx)).join("");
-	return `<div class="thr-seats"><div class="thr-seats-h">live · no thread <span class="n">${rows.length}</span></div>${lines}</div>`;
+	return `<div class="thr-seats"><div class="thr-seats-h">Live, no thread <span class="n">${rows.length}</span></div>${lines}</div>`;
 }
 
 /** A single-session arc as one line (s984): label · last event · age. Confetti
@@ -330,8 +330,8 @@ function renderMiniRow(r: Any, idx: Map<string, Any>): string {
 		+ `<span class="thr-lbl" data-arc="${esc(r.id)}">${esc(r.label || r.id)}</span>${recur}`
 		+ `<span class="thr-mtxt">${ev}${esc(l.text || "")}</span>`
 		+ `<span class="thr-smeta">${age}${sendBtn()}`
-		+ `<button class="thr-btn" data-act="pickup" title="copy the pickup prompt">⧉</button>`
-		+ `<button class="thr-btn" data-act="close" title="close this thread">✕</button></span></div>`;
+		+ iconBtn("thr-btn", "pickup", "copy", "Copy the pickup prompt")
+		+ iconBtn("thr-btn", "close", "x", "Close this thread") + `</span></div>`;
 }
 
 const laneEq = (a: Any, b: Any) =>
@@ -369,7 +369,7 @@ function renderSection(block: Any, rows: Any[], seats: Any[], showLane: boolean,
 }
 
 export function renderThreadBoard(data: Any, tab: string | null): string {
-	if (data?.threads_error) return `<div class="empty">threads: ${esc(data.threads_error)}</div>`;
+	if (data?.threads_error) return `<div class="empty">Threads: ${esc(data.threads_error)}</div>`;
 	const spine: Any[] = data?.threads_spine || [];
 	const rows = rowsForTab(data, tab);
 	const idx = wiIndex(data);
@@ -393,15 +393,15 @@ export function renderThreadBoard(data: Any, tab: string | null): string {
 		const loose = rows.filter((r) => r.kind !== "new" && (!r.thread || !claimed.has(r.thread)));
 		const looseSeats = rows.filter((r) => r.kind === "new" && (!r.thread || !claimed.has(r.thread)));
 		if (loose.length) {
-			const block = { name: "unclaimed", lane: null, focus: null, next: null, cold: false, newest_age_days: null };
+			const block = { name: "Unclaimed", lane: null, focus: null, next: null, cold: false, newest_age_days: null };
 			parts.push(renderSection(block, loose, [], !tab, idx));
 		}
 		const body = parts.join("") + renderSeatStrip(looseSeats, !tab, idx);
-		return body || `<div class="empty">no open threads${tab ? ` in ${esc(tab)}` : ""}</div>`;
+		return body || `<div class="empty">No open threads${tab ? ` in ${esc(tab)}` : ""}</div>`;
 	}
 
 	// No spine (Threads.md absent/empty): the flat pre-s984 board, unchanged.
-	if (!rows.length) return `<div class="empty">no open threads${tab ? ` in ${esc(tab)}` : ""}</div>`;
+	if (!rows.length) return `<div class="empty">No open threads${tab ? ` in ${esc(tab)}` : ""}</div>`;
 	const floor = latestSessionN(data) - ACTIVE_WINDOW;
 	const seatRows = rows.filter((r) => r.kind === "new");
 	const active: Any[] = [], older: Any[] = [];
@@ -413,9 +413,9 @@ export function renderThreadBoard(data: Any, tab: string | null): string {
 	const activeHtml = active.length
 		? active.map((r) => renderThreadRow(r, !tab, idx)).join("")
 		: seatRows.length ? ""
-		: `<div class="empty">nothing touched in the last ${ACTIVE_WINDOW} sessions${tab ? ` in ${esc(tab)}` : ""}</div>`;
+		: `<div class="empty">Nothing touched in the last ${ACTIVE_WINDOW} sessions${tab ? ` in ${esc(tab)}` : ""}</div>`;
 	const olderHtml = older.length
-		? `<details class="thr-older"><summary>older <span class="n">${older.length}</span></summary>${older.map((r) => renderThreadRow(r, !tab, idx)).join("")}</details>`
+		? `<details class="thr-older"><summary>Older <span class="n">${older.length}</span></summary>${older.map((r) => renderThreadRow(r, !tab, idx)).join("")}</details>`
 		: "";
 	return activeHtml + renderSeatStrip(seatRows, !tab, idx) + olderHtml;
 }
@@ -429,11 +429,11 @@ export function renderClosed(data: Any, tab: string | null): string {
 		const why = c.by === "operator" ? `closed${c.session ? ` s${esc(c.session)}` : ""}${c.reason ? `: ${esc(c.reason)}` : ""}`
 			: c.by === "wis" ? "WIs all terminal/parked"
 			: `ledger: ${esc(c.reason || "closed")}`;
-		const reopen = c.by === "operator" ? `<button class="thr-btn" data-act="reopen" title="reopen this thread">↺</button>` : "";
+		const reopen = c.by === "operator" ? iconBtn("thr-btn", "reopen", "rotate-ccw", "Reopen this thread") : "";
 		return `<div class="thr-crow" data-thr="${esc(r.id)}"><span class="thr-lbl" data-arc="${esc(r.id)}">${esc(r.label || r.id)}</span>`
 			+ `<span class="thr-lane">${esc(r.lane === "_System" ? "System" : (r.lane || ""))}</span><span class="thr-why">${why}</span>${reopen}</div>`;
 	}).join("");
-	return `<details class="thr-closed"><summary>closed this week <span class="n">${rows.length}</span></summary>${items}</details>`;
+	return `<details class="thr-closed"><summary>Closed this week <span class="n">${rows.length}</span></summary>${items}</details>`;
 }
 
 export function renderFoot(data: Any): string {

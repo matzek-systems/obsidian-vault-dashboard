@@ -42,11 +42,10 @@ export function renderOverdue(data: Any, tab: string | null, idx: Map<string, An
 		// (and on .attn-txt) rendered a second OS tooltip on top of that card —
 		// two overlays at once, neither readable (operator report, session 954).
 		return `<div class="attn-row rule${dim}" data-kind="overdue">`
-			+ `<i class="attn-k">!</i>`
 			+ `<span class="tid c-${esc(w.status || "")}" data-id="${esc(w.id)}" data-act="open">${esc(w.id)}</span>`
 			+ `<span class="attn-txt">${esc(text)}</span>${lane}`
 			+ `<span class="attn-since over">${-w.due_in}d</span>${sendBtn(contPrompt(w.id))}</div>`;
 	}).join("");
 	const more = rows.length > CAP ? `<div class="attn-more">+${rows.length - CAP} more</div>` : "";
-	return `<div class="op-attn"><div class="attn-head">overdue <span class="n">${rows.length}</span></div>${items}${more}</div>`;
+	return `<div class="op-attn"><div class="attn-head">Overdue <span class="n">${rows.length}</span></div>${items}${more}</div>`;
 }
