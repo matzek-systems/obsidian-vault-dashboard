@@ -109,9 +109,10 @@ interface DashboardSettings {
 	// the server uses to reach workspace-shell panes.
 	remoteServer: boolean;
 	controlPort: number;
-	// Taskbar (Windows): each seat window gets its own taskbar button with a done dot, and
-	// the main window's button counts finished seats.
+	// Taskbar (Windows): each seat window gets its own taskbar button with a done dot.
+	// `homeCount` adds a count of finished seats on the main window's button.
 	taskbarBadge: boolean;
+	homeCount: boolean;
 	// Switcher: a button in every window's title bar opens one list of all open seats, notes
 	// and arrivals. `switcherGroup` is how that list is grouped; the list itself changes it.
 	switcher: boolean;
@@ -129,6 +130,7 @@ const DEFAULT_SETTINGS: DashboardSettings = {
 	controlPort: 8379,
 	homeBase: true,
 	taskbarBadge: true,
+	homeCount: false,
 	switcher: true,
 	switcherGroup: "project",
 };
@@ -196,7 +198,7 @@ export default class DashboardPlugin extends Plugin {
 		const watch = this.watch = new SeatWatch(this.app,
 			() => `${this.remoteHost().claudeDir}/System Operations/session-registry.json`,
 			() => `${this.remoteHost().claudeDir}/System Operations/state/arrivals.json`);
-		this.badge = new TaskbarBadge(watch);
+		this.badge = new TaskbarBadge(watch, () => this.settings.homeCount);
 		this.switcher = new Switcher(this, watch);
 		this.addCommand({
 			id: "open-switcher", name: "Switch seat, note or window",
@@ -396,17 +398,28 @@ class DashboardSettingTab extends PluginSettingTab {
 
 		containerEl.createEl("h2", { text: "Taskbar" });
 		containerEl.createEl("p", {
-			text: "Windows only. A seat in its own window gets its own taskbar button, labelled with the last two digits of its session number. A green dot on it means the seat finished a turn and you have not looked at it. The main Obsidian button counts the finished seats. Looking at a seat clears it.",
+			text: "Windows only. A seat in its own window gets its own taskbar button, labelled with the last two digits of its session number. The seat buttons sit together, in number order. A green dot on one means the seat finished a turn and you have not looked at it. Looking at a seat clears it.",
 			cls: "setting-item-description",
 		});
 		new Setting(containerEl)
-			.setName("Seat buttons and finished-seat count on the taskbar")
+			.setName("Seat buttons on the taskbar")
 			.addToggle(t => {
 				t.setValue(this.plugin.settings.taskbarBadge);
 				t.onChange(async v => {
 					this.plugin.settings.taskbarBadge = v;
 					await this.plugin.saveSettings();
 					if (v) this.plugin.badge?.start(); else this.plugin.badge?.stop();
+				});
+			});
+		new Setting(containerEl)
+			.setName("Count on the Obsidian button")
+			.setDesc("The main Obsidian button shows how many seats finished and how many arrivals are unopened. Needs the seat buttons on.")
+			.addToggle(t => {
+				t.setValue(this.plugin.settings.homeCount);
+				t.onChange(async v => {
+					this.plugin.settings.homeCount = v;
+					await this.plugin.saveSettings();
+					this.plugin.badge?.refresh();
 				});
 			});
 
