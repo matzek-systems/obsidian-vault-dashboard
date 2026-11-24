@@ -19,7 +19,7 @@
 // by last activity in Python; the plugin never reorders. Everything shown is
 // derived from disk (DL-668).
 
-import { ItemView, WorkspaceLeaf, Notice, TFile, TAbstractFile, Menu } from "obsidian";
+import { ItemView, WorkspaceLeaf, Notice, TFile, TAbstractFile, Menu, setIcon } from "obsidian";
 import { execFile, spawn } from "child_process";
 import * as fs from "fs";
 import type DashboardPlugin from "./main";
@@ -87,7 +87,7 @@ export class DashboardView extends ItemView {
 		el.empty();
 		el.addClass("vault-dashboard", "op-panel");
 		el.innerHTML = `<div class="op-wrap">`
-			+ `<div class="op-top"><span class="op-gen"></span><button class="op-btn" data-act="refresh" title="regenerate now">↻</button></div>`
+			+ `<div class="op-top"><span class="op-gen"></span><button class="op-btn" data-act="refresh" aria-label="Regenerate now"></button></div>`
 			+ `<div class="op-cal-wrap"></div>`
 			+ `<div class="op-tabs"></div>`
 			+ `<div class="op-board"></div>`
@@ -105,6 +105,8 @@ export class DashboardView extends ItemView {
 		this.arcHover = new ArcHover();
 		this.arcHover.attach(el);
 		el.addEventListener("click", (e) => this.onClick(e));
+		const refresh = el.querySelector<HTMLElement>(".op-btn");
+		if (refresh) setIcon(refresh, "refresh-cw");
 
 		this.tab = ((this.plugin.settings as Any).threadTab as string | undefined) || null;
 
@@ -182,7 +184,7 @@ export class DashboardView extends ItemView {
 		}
 		this.regenInFlight = true;
 		this.regenAt = Date.now();
-		this.setGen("regenerating…");
+		this.setGen("Regenerating…");
 		const res = await this.runPy(GENERATOR(), []);
 		this.regenInFlight = false;
 		if (!res.ok) {
@@ -242,9 +244,9 @@ export class DashboardView extends ItemView {
 		const foot = el.querySelector(".op-stats") as HTMLElement | null;
 		if (!cal || !board || !tabs || !surf || !attn || !closed || !foot) return;
 		this.paintHeader();
-		if (!this.data) { board.innerHTML = `<div class="empty">no data — ↻ to generate</div>`; return; }
+		if (!this.data) { board.innerHTML = `<div class="empty">No data yet: press refresh to generate</div>`; return; }
 		const schema = this.data.schema || 0;
-		if (schema < MIN_SCHEMA) { board.innerHTML = `<div class="empty">regenerate (schema ${schema}, need ${MIN_SCHEMA})</div>`; return; }
+		if (schema < MIN_SCHEMA) { board.innerHTML = `<div class="empty">Data is out of date: press refresh (schema ${schema}, need ${MIN_SCHEMA})</div>`; return; }
 		const order: string[] = this.plugin.settings.tabs || [];
 		registerLanes(this.data); // prefix→lane map for laneOf, derived, never a hardcoded roster
 		// The overdue strip reads due_in off lanes[].wis, which threads_hash does
@@ -322,7 +324,7 @@ export class DashboardView extends ItemView {
 		this.wiHover?.hide();
 		btn.closest(".cal-it")?.remove();
 		const res = await this.runPy(CAL_HIDE_CLI(), ["--hide", key, "--date", date, "--label", btn.dataset.label || ""]);
-		if (!res.ok) new Notice(`hide failed: ${(res.stderr || res.stdout).slice(0, 200)}`);
+		if (!res.ok) new Notice(`Hide failed: ${(res.stderr || res.stdout).slice(0, 200)}`);
 		this.regenAt = 0;
 		void this.regen("cal-hide");
 	}
@@ -331,7 +333,7 @@ export class DashboardView extends ItemView {
 		const list = dates.split(",").filter(Boolean);
 		if (!list.length) return;
 		const res = await this.runPy(CAL_HIDE_CLI(), ["--restore", ...list]);
-		if (!res.ok) { new Notice(`restore failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
+		if (!res.ok) { new Notice(`Restore failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
 		this.regenAt = 0;
 		void this.regen("cal-restore");
 	}
@@ -365,8 +367,8 @@ export class DashboardView extends ItemView {
 		if (!id || id.startsWith("seat:") || !ta) return;
 		const text = ta.value.trim();
 		const res = await this.runPy(LEDGER_CLI(), ["--note", id, "--text", text]);
-		if (!res.ok) { new Notice(`note failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
-		new Notice(text ? "note saved" : "note cleared");
+		if (!res.ok) { new Notice(`Note failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
+		new Notice(text ? "Note saved" : "Note cleared");
 		this.regenAt = 0;
 		void this.regen("note");
 	}
@@ -380,8 +382,8 @@ export class DashboardView extends ItemView {
 
 	private async copy(text: string): Promise<void> {
 		if (!text) return;
-		try { await navigator.clipboard.writeText(text); new Notice("pickup prompt copied — paste into a seat"); }
-		catch (_) { new Notice(`clipboard unavailable — ${text}`); }
+		try { await navigator.clipboard.writeText(text); new Notice("Pickup prompt copied, paste it into a seat"); }
+		catch (_) { new Notice(`Clipboard unavailable: ${text}`); }
 	}
 
 	/** Seat picker for send-to-session: every open workspace-shell seat, labeled from
@@ -392,7 +394,7 @@ export class DashboardView extends ItemView {
 		const seats = listSeats(this.app);
 		const menu = new Menu();
 		if (!seats.length) {
-			menu.addItem((i) => i.setTitle("no open seat on the desk").setDisabled(true));
+			menu.addItem((i) => i.setTitle("No open seat on the desk").setDisabled(true));
 			menu.showAtMouseEvent(e);
 			return;
 		}
@@ -415,10 +417,10 @@ export class DashboardView extends ItemView {
 		rows.sort((a, b) => Number(!!a.why) - Number(!!b.why) || b.num - a.num);
 		for (const r of rows) {
 			menu.addItem((i) => {
-				i.setTitle(r.why ? `${r.label} — ${r.why}` : r.label).setDisabled(!!r.why);
+				i.setTitle(r.why ? `${r.label} (${r.why})` : r.label).setDisabled(!!r.why);
 				if (!r.why) i.onClick(() => {
 					const res = typeInto(this.app, r.seat, text);
-					new Notice(res.ok ? `typed into ${r.num ? `s${r.num}` : "the seat"} — review, then Enter` : `not sent: ${res.why}`);
+					new Notice(res.ok ? `Typed into ${r.num ? `s${r.num}` : "the seat"}: review, then Enter` : `Not sent: ${res.why}`);
 				});
 			});
 		}
@@ -428,8 +430,8 @@ export class DashboardView extends ItemView {
 	private async closeThread(id: string): Promise<void> {
 		if (!id || id.startsWith("seat:")) return;
 		const res = await this.runPy(LEDGER_CLI(), ["--close", id, "--reason", "closed from the thread board"]);
-		if (!res.ok) { new Notice(`close failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
-		new Notice(`closed ${id} — ↺ in "closed this week" to undo`);
+		if (!res.ok) { new Notice(`Close failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
+		new Notice(`Closed ${id}. Reopen it from "Closed this week"`);
 		this.regenAt = 0;
 		void this.regen("close");
 	}
@@ -437,8 +439,8 @@ export class DashboardView extends ItemView {
 	private async reopenThread(id: string): Promise<void> {
 		if (!id) return;
 		const res = await this.runPy(LEDGER_CLI(), ["--reopen", id]);
-		if (!res.ok) { new Notice(`reopen failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
-		new Notice(`reopened ${id}`);
+		if (!res.ok) { new Notice(`Reopen failed: ${(res.stderr || res.stdout).slice(0, 200)}`); return; }
+		new Notice(`Reopened ${id}`);
 		this.regenAt = 0;
 		void this.regen("reopen");
 	}
@@ -455,18 +457,18 @@ export class DashboardView extends ItemView {
 			const child = spawn(py, [`${base}/${LEDGER_CLI()}`, "--ingest", "--max", String(n)],
 				{ cwd: base, detached: true, stdio: "ignore", windowsHide: true });
 			child.unref();
-			new Notice(`mining ${n} closed session${n === 1 ? "" : "s"} in the background — the board updates when the ledger changes`);
+			new Notice(`Mining ${n} closed session${n === 1 ? "" : "s"} in the background. The board updates when the ledger changes`);
 		} catch (e: Any) {
-			new Notice(`mine failed to start: ${String(e?.message || e).slice(0, 160)}`);
+			new Notice(`Mine failed to start: ${String(e?.message || e).slice(0, 160)}`);
 		}
 	}
 
 	private async openRoadmap(id: string): Promise<void> {
 		const info = this.wiIndex?.lookup(id);
-		if (!info) { new Notice(`no roadmap entry for ${id}`); return; }
+		if (!info) { new Notice(`No roadmap entry for ${id}`); return; }
 		const path = `${ROADMAPS_DIR()}/${info.fileBase}.md`;
 		const file = this.app.vault.getAbstractFileByPath(path);
-		if (!(file instanceof TFile)) { new Notice(`no roadmap file at ${path}`); return; }
+		if (!(file instanceof TFile)) { new Notice(`No roadmap file at ${path}`); return; }
 		let line = 0;
 		try {
 			const lines = (await this.app.vault.cachedRead(file)).split(/\r?\n/);

@@ -145,7 +145,7 @@ export class WiHover {
 		const tipLine = tip ? `<div class="op-wi-card-tip">${esc(tip)}</div>` : "";
 		const body = info.body ? `<div class="op-wi-card-body">${esc(info.body.slice(0, 280))}</div>` : "";
 		const html = `<div class="op-wi-card-title">${esc(info.heading)}</div>${statusLine}${tipLine}${body}`
-			+ `<div class="op-wi-card-foot"><span>${info.total > 0 ? `☑ ${info.done}/${info.total}` : ""}</span><span>${esc(info.fileBase)}</span></div>`;
+			+ `<div class="op-wi-card-foot"><span>${info.total > 0 ? `${info.done}/${info.total} tasks` : ""}</span><span>${esc(info.fileBase)}</span></div>`;
 		this.cardEl = showCard(html, event);
 	}
 
@@ -155,7 +155,7 @@ export class WiHover {
 		this.hide();
 		const html = `<div class="op-wi-card-title">${esc(id)}</div>`
 			+ (tip ? `<div class="op-wi-card-tip">${esc(tip)}</div>` : "")
-			+ `<div class="op-wi-card-body">work item — no roadmap block found (folded into another WI, or never filed)</div>`;
+			+ `<div class="op-wi-card-body">Work item with no roadmap block (folded into another work item, or never filed)</div>`;
 		this.cardEl = showCard(html, event);
 	}
 

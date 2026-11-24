@@ -19,7 +19,7 @@
 // "N hidden ↺" that restores them. Before noon, yesterday's untimed Outlook
 // items ride in Today marked "yesterday" (the operator's day runs past 4 am).
 
-import { Any, esc } from "./common";
+import { Any, esc, icon } from "./common";
 
 function laneName(lane: string | null | undefined): string {
 	return lane === "_System" ? "System" : String(lane || "");
@@ -28,7 +28,7 @@ function laneName(lane: string | null | undefined): string {
 function hideBtn(key: string, date: string, label: string): string {
 	if (!key) return "";
 	return `<button class="cal-x" data-act="cal-hide" data-key="${esc(key)}" data-date="${esc(date)}" data-label="${esc(label.slice(0, 80))}"`
-		+ ` aria-label="hide from the dashboard" title="hide here only (the calendar keeps it)">✕</button>`;
+		+ ` aria-label="Hide here only (the calendar keeps it)">${icon("x")}</button>`;
 }
 
 function eventItem(e: Any, compact: boolean): string {
@@ -52,7 +52,7 @@ function wiItem(w: Any, date: string, tab: string | null, compact: boolean): str
 function dayItems(day: Any, tab: string | null, compact: boolean): string {
 	const evs: Any[] = day.events || [];
 	const wis: Any[] = day.wis || [];
-	if (!evs.length && !wis.length) return `<div class="cal-none">${compact ? "—" : "nothing dated"}</div>`;
+	if (!evs.length && !wis.length) return `<div class="cal-none">${compact ? "none" : "Nothing dated"}</div>`;
 	return wis.map((w) => wiItem(w, day.date, tab, compact)).join("") + evs.map((e) => eventItem(e, compact)).join("");
 }
 
@@ -65,7 +65,7 @@ function restoreBtn(day: Any, compact: boolean): string {
 	if (!n) return "";
 	const dates: string[] = day.hidden_dates?.length ? day.hidden_dates : [day.date];
 	return `<button class="cal-restore" data-act="cal-restore" data-dates="${esc(dates.join(","))}"`
-		+ ` aria-label="show ${n} hidden again" title="${n} hidden here; click to show again">${compact ? `↺ ${n}` : `${n} hidden ↺`}</button>`;
+		+ ` aria-label="Show ${n} hidden again">${icon("rotate-ccw")}${compact ? n : `${n} hidden`}</button>`;
 }
 
 export function calendarSig(data: Any): string {
@@ -78,8 +78,8 @@ export function calendarSig(data: Any): string {
 export function renderCalendar(data: Any, tab: string | null): string {
 	const cal = data?.calendar;
 	const days: Any[] = cal?.days || [];
-	if (days.length < 5) return cal?.error ? `<div class="op-cal-err">calendar: ${esc(cal.error)}</div>` : "";
-	const err = cal.error ? `<span class="cal-err" title="${esc(cal.error)}">outlook unavailable</span>` : "";
+	if (days.length < 5) return cal?.error ? `<div class="op-cal-err">Calendar: ${esc(cal.error)}</div>` : "";
+	const err = cal.error ? `<span class="cal-err" title="${esc(cal.error)}">Outlook unavailable</span>` : "";
 	const block = (day: Any, name: string, cls: string) =>
 		`<div class="cal-day ${cls}${day.weekend ? " wknd" : ""}">`
 		+ `<div class="cal-head"><b>${name}</b><span class="cal-date">${dayLabel(day)}</span>${restoreBtn(day, false)}${cls === "today" ? err : ""}</div>`
@@ -87,8 +87,8 @@ export function renderCalendar(data: Any, tab: string | null): string {
 	const next = days.slice(2, 5).map((d) =>
 		`<div class="cal-sub${d.weekend ? " wknd" : ""}"><div class="cal-subhead">${dayLabel(d)}${restoreBtn(d, true)}</div>${dayItems(d, tab, true)}</div>`).join("");
 	return `<div class="op-cal">`
-		+ block(days[0], "today", "today")
-		+ block(days[1], "tomorrow", "tomorrow")
-		+ `<div class="cal-day next"><div class="cal-head"><b>next</b></div><div class="cal-split">${next}</div></div>`
+		+ block(days[0], "Today", "today")
+		+ block(days[1], "Tomorrow", "tomorrow")
+		+ `<div class="cal-day next"><div class="cal-head"><b>Next</b></div><div class="cal-split">${next}</div></div>`
 		+ `</div>`;
 }
