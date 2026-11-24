@@ -29,7 +29,7 @@ function tabLane(r: Any): string {
 
 function rankBadge(r: Any): string {
 	const tip = r.undetermined
-		? `undetermined (?${r.base}) — resolves on: ${r.until || "?"}`
+		? `undetermined (?${r.base}), resolves on: ${r.until || "?"}`
 		: `base ${r.base}${r.neglect ? ` +${r.neglect} neglect` : ""}${r.client ? " · client curve" : ""}`;
 	return `<i class="sf-rank${r.client ? " client" : ""}${r.undetermined ? " undet" : ""}" title="${esc(tip)}">${r.undetermined ? "?" : esc(r.rank)}</i>`;
 }
@@ -52,7 +52,7 @@ function surfaceRow(r: Any, tab: string | null, top: boolean): string {
 	// the hover card (the .tid chip), never a native title= (s954 double-popup).
 	const text = r.undetermined && r.until ? `until: ${r.until}` : (r.next || r.title || "");
 	const dok = top && r.neglect >= 3
-		? `<span class="pill flip" title="neglect at cap (+3) at the top of the list — do it or kill it">do or kill?</span>` : "";
+		? `<span class="pill flip" title="neglect at cap (+3) at the top of the list: do it or kill it">do or kill?</span>` : "";
 	return `<div class="attn-row sf-row${dim}" data-kind="surface">`
 		+ rankBadge(r)
 		+ `<span class="tid" data-id="${esc(r.id)}" data-act="open">${esc(r.id)}</span>`
@@ -63,23 +63,23 @@ function surfaceRow(r: Any, tab: string | null, top: boolean): string {
 export function renderSurfaces(data: Any, tab: string | null): string {
 	const s = data?.surfaces;
 	if (!s) return "";                                        // legacy model or pre-flip data
-	if (s.error) return `<div class="op-attn"><div class="attn-head">surfaces</div><div class="empty">${esc(s.error)}</div></div>`;
+	if (s.error) return `<div class="op-attn"><div class="attn-head">Surfaces</div><div class="empty">${esc(s.error)}</div></div>`;
 	const rocks: Any[] = s.big_rocks || [];
 	const all: Any[] = s.do_now || [];
 	const hands = all.filter((r) => r.actor?.who !== "seat");
 	const seat = all.filter((r) => r.actor?.who === "seat");
 
 	const rocksHtml = rocks.length
-		? `<div class="attn-head">big rocks</div>` + rocks.map((r, i) => surfaceRow(r, tab, i === 0)).join("")
+		? `<div class="attn-head">Big rocks</div>` + rocks.map((r, i) => surfaceRow(r, tab, i === 0)).join("")
 		: "";
 	const handRows = hands.slice(0, DO_NOW_CAP).map((r, i) => surfaceRow(r, tab, i === 0)).join("");
 	const more = hands.length > DO_NOW_CAP ? `<div class="attn-more">+${hands.length - DO_NOW_CAP} more</div>` : "";
 	const seatFold = seat.length
-		? `<details class="sf-seat"><summary>seat-runnable <span class="n">${seat.length}</span> — the nightly queue's feed</summary>`
+		? `<details class="sf-seat"><summary>Seat-runnable <span class="n">${seat.length}</span><span class="sf-note">feeds the nightly queue</span></summary>`
 			+ seat.map((r) => surfaceRow(r, tab, false)).join("") + `</details>`
 		: "";
 	const doHtml = all.length
-		? `<div class="attn-head">do now <span class="n">${hands.length}</span></div>${handRows}${more}${seatFold}`
+		? `<div class="attn-head">Do now <span class="n">${hands.length}</span></div>${handRows}${more}${seatFold}`
 		: "";
 	if (!rocksHtml && !doHtml) return "";
 	return `<div class="op-attn op-surf">${rocksHtml}${doHtml}</div>`;

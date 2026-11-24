@@ -88,12 +88,12 @@ export class HomeView extends ItemView {
 		body.empty();
 
 		this.heading(body, "Arrived", arrivals.length);
-		if (arrivals.length === 0) body.createDiv({ cls: "vd-home-empty", text: "Nothing waiting." });
+		if (arrivals.length === 0) body.createDiv({ cls: "vd-home-empty", text: "Nothing waiting" });
 		for (const a of arrivals) this.arrivalRow(body, a, seats);
 		for (const f of failed) body.createDiv({ cls: "vd-home-warn", text: `${f.name} could not be checked: ${f.error || "no reason given"}` });
 
 		this.heading(body, "Seats", seats.length);
-		if (seats.length === 0) body.createDiv({ cls: "vd-home-empty", text: "No seats open." });
+		if (seats.length === 0) body.createDiv({ cls: "vd-home-empty", text: "No seats open" });
 		for (const seat of seats) {
 			const row = body.createDiv({ cls: "vd-home-row vd-home-seat" });
 			row.createSpan({ cls: `vd-sw-dot is-${seat.done ? "done" : seat.status ?? "idle"}` });
