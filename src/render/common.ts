@@ -14,6 +14,30 @@ export const esc = (s: unknown): string =>
 
 export const actTxt = (m: number): string => (m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`);
 
+/** Lucide icons (the set Obsidian ships) as inline SVG path data, for this
+ *  import-free layer. Size and stroke live in styles.css (`.vd-ic`); the icon
+ *  takes the color of its text. */
+const ICONS: Record<string, string> = {
+	"arrow-right": "M5 12h14M12 5l7 7-7 7",
+	check: "M20 6 9 17l-5-5",
+	copy: "M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2",
+	pencil: "M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5ZM15 5l4 4",
+	"refresh-cw": "M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5",
+	"rotate-ccw": "M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8M3 3v5h5",
+	"sticky-note": "M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5ZM15 3v6h6",
+	x: "M18 6 6 18M6 6l12 12",
+};
+
+export function icon(name: string): string {
+	return `<svg class="vd-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name] || ""}"/></svg>`;
+}
+
+/** An icon-only button. The label is the accessible name; Obsidian shows it
+ *  as the tooltip, so there is no native title next to it. */
+export function iconBtn(cls: string, act: string, name: string, label: string, attrs = ""): string {
+	return `<button class="${cls}" data-act="${act}"${attrs} aria-label="${esc(label)}">${icon(name)}</button>`;
+}
+
 /** Truncates to `n` Unicode CODE POINTS (Array.from() iterates by code point,
  *  matching the generator's own Python `[:n]` semantics -- a plain
  *  `.slice(0,n)` counts UTF-16 units instead and silently diverges on any
@@ -85,10 +109,10 @@ export function contPrompt(id: string): string {
 	return `Continue ${id} — read its detail section in the Roadmap, check the latest session state, and pick up the next unchecked task.`;
 }
 
-/** ➜ send-to-session (src/seat-send.ts). A thread row carries its prompt as
+/** Send-to-session (src/seat-send.ts). A thread row carries its prompt as
  *  data-pickup; a WI row passes the prompt here. */
 export function sendBtn(prompt?: string): string {
-	return `<button class="thr-btn send" data-act="send"${prompt ? ` data-send="${esc(prompt)}"` : ""} title="type into a seat (no Enter)">➜</button>`;
+	return iconBtn("thr-btn send", "send", "arrow-right", "Type into a seat (no Enter)", prompt ? ` data-send="${esc(prompt)}"` : "");
 }
 
 export function seatBadges(seats: Any[]): string {
@@ -105,14 +129,14 @@ export function idCell(w: Any): string {
 export function actorTag(actor: Any): string {
 	if (!actor || !actor.who) return "";
 	const who = String(actor.who);
-	const label = who === "you" ? "YOU" : who === "them" ? "THEM" : "SEAT";
+	const label = who === "you" ? "you" : who === "them" ? "them" : "seat";
 	const title = actor.hit ? ` title="${esc(actor.hit)}"` : "";
 	return `<span class="actor a-${esc(who)}"${title}>${label}</span>`;
 }
 
-/** every task checked, status never flipped — the shape-product.md nudge. */
+/** every task checked, status never flipped: the shape-product.md nudge. */
 export function flipPill(w: Any): string {
-	return w && w.flip_me ? `<span class="pill flip" title="all tasks done — status never flipped">FLIP ME</span>` : "";
+	return w && w.flip_me ? `<span class="pill flip" title="all tasks done, status never flipped">flip me</span>` : "";
 }
 
 /** ready-queue rot badge: sat in ready N+ days with zero motion. */
@@ -172,7 +196,7 @@ export function wiRow(w: Any, sub?: string | null, opts?: RowOpts): string {
 		// match itself, so it already triggers WiHover's card on hover
 		// (double-popup family, s916 follow-up: triage/could-do/full-status
 		// rows all render via this one wiRow()).
-		`<button class="rcopy" data-act="copy" data-id="${esc(w.id)}">⧉</button>`,
+		`<button class="rcopy" data-act="copy" data-id="${esc(w.id)}">${icon("copy")}</button>`,
 	].filter(Boolean).join("");
 	const cls = `row${opts?.rowCls ? ` ${opts.rowCls}` : ""}${opts?.showRot && w.rot ? " row-rot" : ""}`;
 	return `<div class="${cls}">${idCell(w)}<span class="ttl">${esc(w.title)}</span><span class="meta">${meta}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</div>`;

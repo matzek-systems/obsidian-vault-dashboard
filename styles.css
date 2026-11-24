@@ -1,50 +1,72 @@
-/* Vault Dashboard v2 — Project-tab redesign */
-/* Base colors come from the active Obsidian theme (the Mesenchyme
-   terminal-black theme supplies them globally). Status accents below
-   are the plugin's own, tuned to harmonize with that theme. */
+/* Vault Dashboard
+   The host owns color, font and icons: every color below is an Obsidian theme
+   variable. This sheet owns size, spacing and shape.
+
+   Type     five sizes, set once on body. No other font-size value is used.
+   Weight   400 and 500. 600 only on a thread section name.
+   Spacing  multiples of 4. A 2px step is used inside small controls.
+   Shape    radius 4 (tag, small button), 8 (row, input), 12 (card), circle (dot).
+   Color    a status color shows in one form: a dot, or the text. Never both
+            on one element, never as a fill. */
+
+body {
+  --vd-fs-xs: 11px;  /* meta: ids, counts, ages, timestamps */
+  --vd-fs-sm: 12px;  /* secondary text, group labels, dense list rows */
+  --vd-fs-md: 13px;  /* body: thread rows, table rows, tabs */
+  --vd-fs-lg: 14px;  /* home panel and switcher rows, panel titles */
+  --vd-fs-xl: 16px;  /* thread section names, the switcher input */
+  --vd-r-s: 4px;
+  --vd-r-m: 8px;
+  --vd-r-l: 12px;
+  --vd-t: 140ms cubic-bezier(0.22, 1, 0.36, 1);
+}
 
 .vault-dashboard {
   padding: 0;
   overflow-y: auto;
   font-family: var(--font-text);
-  font-size: var(--font-text-size);
+  font-size: var(--vd-fs-md);
   display: flex;
   flex-direction: column;
   height: 100%;
 }
 
 .dash-empty {
-  color: var(--text-faint);
-  font-size: 0.88em;
-  font-style: italic;
+  color: var(--text-muted);
+  font-size: var(--vd-fs-sm);
   margin: 8px 0;
 }
 
-@keyframes pulse-live {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.4; }
+/* Inline Lucide icons from the render layer, and icons set by Obsidian inside
+   the panel: one size, one stroke, the color of the text around them. */
+.vd-ic {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vertical-align: middle;
 }
+.vault-dashboard .svg-icon { width: 14px; height: 14px; }
 
-@keyframes stale-pulse {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 1; }
-}
-
-/* ── Process Status Panel ───────────────────── */
+/* ── Process status panel ───────────────────── */
 
 .dash-process-status {
-  margin: 24px 20px 16px;
-  padding: 14px 16px;
+  margin: 16px;
+  padding: 12px 16px;
   background: var(--background-secondary);
   border: 1px solid var(--background-modifier-border);
-  border-radius: 6px;
+  border-radius: var(--vd-r-l);
 }
 
 .dash-ps-header {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 10px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 
 .dash-ps-header-left {
@@ -67,54 +89,48 @@
 
 .dash-process-status h2 {
   margin: 0;
-  font-size: 0.95em;
-  font-weight: 600;
+  font-size: var(--vd-fs-lg);
+  font-weight: 500;
   color: var(--text-normal);
 }
 
+/* The total and the stale mark are quiet text. The severity classes below
+   color the total when it needs a look. */
 .dash-ps-total {
-  font-size: 0.82em;
+  font-size: var(--vd-fs-sm);
   font-variant-numeric: tabular-nums;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-weight: 600;
+  color: var(--text-muted);
 }
 
 .dash-ps-stale-badge {
-  font-size: 0.72em;
-  padding: 1px 6px;
-  border-radius: 8px;
-  background: rgba(199, 126, 126, 0.15);
+  font-size: var(--vd-fs-sm);
   color: var(--color-red);
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
 }
 
 .dash-ps-table {
   display: flex;
   flex-direction: column;
-  gap: 3px;
 }
 
 .dash-ps-row {
   display: grid;
+  box-sizing: border-box;
   grid-template-columns: minmax(160px, 1.4fr) 64px 72px 88px 72px;
   align-items: center;
   gap: 4px 12px;
-  padding: 6px 10px;
-  border-radius: 4px;
-  font-size: 0.85em;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: var(--vd-r-m);
+  font-size: var(--vd-fs-md);
   font-variant-numeric: tabular-nums;
 }
 
 .dash-ps-head {
-  color: var(--text-faint);
-  font-size: 0.72em;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding-bottom: 2px;
+  color: var(--text-muted);
+  font-size: var(--vd-fs-sm);
   border-bottom: 1px solid var(--background-modifier-border);
-  margin-bottom: 2px;
+  border-radius: 0;
+  margin-bottom: 4px;
 }
 
 .dash-ps-running {
@@ -123,52 +139,63 @@
 
 .dash-ps-stopped {
   color: var(--text-faint);
-  opacity: 0.6;
 }
 
 .dash-ps-label {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.dash-ps-dot {
-  font-size: 1.1em;
-  line-height: 1;
+/* The state dot. The markup carries a bullet character; it is pushed out of
+   the box and a drawn circle takes its place, so every dot is one size and
+   sits in the same 16px column as a group row's chevron. */
+.dash-ps-dot,
+.dash-ps-port-indicator {
+  position: relative;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  overflow: hidden;
+  text-indent: 24px;
+  white-space: nowrap;
+}
+.dash-ps-port-indicator { width: 8px; }
+.dash-ps-dot::before,
+.dash-ps-port-indicator::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  box-sizing: border-box;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 .dash-ps-dot-running { color: var(--color-green); }
 .dash-ps-dot-stopped { color: var(--text-faint); }
 
-/* Launch button on a stopped row that declares a launcher (collector LAUNCH_COMMANDS) */
+/* Launch and Restart on a row that declares a launcher: plain host buttons. */
 .dash-ps-launch {
-  font-size: 0.85em;
-  padding: 1px 7px;
-  margin-left: 4px;
-  border-radius: 4px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--vd-fs-sm);
+  border-radius: var(--vd-r-s);
   cursor: pointer;
-  opacity: 1;
-  color: var(--text-on-accent);
-  background: var(--interactive-accent);
-  border: none;
 }
-.dash-ps-launch:hover { filter: brightness(1.1); }
-.dash-ps-stopped .dash-ps-uptime { opacity: 1; }
 
 .dash-ps-pid {
   color: var(--text-muted);
 }
 
-.dash-ps-ram {
-  font-weight: 500;
-}
-
 .dash-ps-ram-ok   { color: var(--text-normal); }
 .dash-ps-ram-warn { color: var(--color-yellow); }
-.dash-ps-ram-high { color: var(--color-red); font-weight: 600; }
+.dash-ps-ram-high { color: var(--color-red); }
 
 .dash-ps-port {
   display: flex;
@@ -177,13 +204,10 @@
   color: var(--text-muted);
 }
 
-.dash-ps-port-indicator {
-  font-size: 0.85em;
-  line-height: 1;
-}
-
+/* A listening port is a filled dot; a dead one is a ring. */
 .dash-ps-port-up   { color: var(--color-green); }
 .dash-ps-port-down { color: var(--color-red); }
+.dash-ps-port-down::before { background: none; border: 1px solid currentColor; }
 
 .dash-ps-uptime {
   color: var(--text-muted);
@@ -191,48 +215,42 @@
 }
 
 .dash-ps-instance-count {
-  font-size: 0.75em;
-  padding: 1px 6px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--color-red) 18%, transparent);
+  font-size: var(--vd-fs-xs);
   color: var(--color-red);
-  font-weight: 600;
-  margin-left: 6px;
 }
 
 .dash-ps-dup-row {
-  opacity: 0.7;
-  border-left: 2px solid var(--color-red);
-  padding-left: 6px;
+  color: var(--text-muted);
 }
 
 .dash-ps-dot-running-dup { color: var(--color-red); }
 
-/* Launch / Restart on their own line under the row (SYS-544) */
+/* Launch / Restart on their own line under the row, in line with the label. */
 .dash-ps-row-actions {
   grid-column: 1 / -1;
   display: flex;
-  gap: 6px;
-  padding-left: 18px;
+  gap: 8px;
+  padding-left: 24px;
 }
-.dash-ps-row-actions .dash-ps-launch { margin-left: 0; }
 
 /* Group rows (session scripts / mcp servers / other python) and their members */
 .dash-ps-group { cursor: pointer; }
 .dash-ps-group:hover { background: var(--background-modifier-hover); }
 .dash-ps-chevron {
   display: inline-flex;
-  width: 12px;
+  flex: none;
+  justify-content: center;
+  width: 16px;
   color: var(--text-muted);
 }
-.dash-ps-chevron svg { width: 12px; height: 12px; }
+.dash-ps-chevron svg { width: 14px; height: 14px; }
 .dash-ps-child {
-  padding-left: 26px;
+  padding-left: 32px;
   color: var(--text-muted);
-  font-size: 0.8em;
+  font-size: var(--vd-fs-sm);
 }
 .dash-ps-session {
-  color: var(--text-accent);
+  color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -242,14 +260,9 @@
   margin-top: 0;
 }
 
-.dash-sess-summary {
-  color: var(--text-muted);
-  font-weight: 500;
-}
-
 /* 5-column layout: session / focus / write zone / date / actions */
 .dash-sess-table .dash-ps-row {
-  grid-template-columns: minmax(72px, 0.45fr) minmax(150px, 1.5fr) minmax(110px, 0.9fr) 90px 152px;
+  grid-template-columns: minmax(72px, 0.45fr) minmax(152px, 1.5fr) minmax(112px, 0.9fr) 88px 152px;
 }
 
 .dash-sess-actions {
@@ -260,13 +273,15 @@
 }
 
 .dash-sess-btn {
-  font-size: 0.72em;
-  padding: 2px 6px;
+  height: 24px;
+  padding: 0 8px;
+  font-size: var(--vd-fs-xs);
+  border-radius: var(--vd-r-s);
   cursor: pointer;
 }
 
 .dash-sess-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.4;
   cursor: default;
 }
 
@@ -278,17 +293,6 @@
 
 .dash-sess-resume {
   text-align: right;
-}
-
-.dash-sess-resume-btn {
-  font-size: 0.78em;
-  padding: 2px 8px;
-  cursor: pointer;
-}
-
-.dash-sess-resume-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
 }
 
 .dash-sess-focus {
@@ -309,227 +313,264 @@
 }
 
 /* ============================================================
-   Dashboard v3 (SYS-485, session 911) — scoped under .op-panel.
-   Colors come from the theme: accent = --interactive-accent (blue).
-   Status accents match the old list spine: active green, ready blue,
-   needs-testing yellow, blocked red, waiting purple. Yellow = caution only.
-   Rows are [id][title + sub][meta] grids — layout separates, never punctuation.
+   Operator panel, scoped under .op-panel.
+   Status colors: active green, ready accent, needs-testing yellow, blocked
+   red, waiting purple. Rows are grids or flex lines; layout separates fields,
+   never punctuation.
    ============================================================ */
-.vault-dashboard.op-panel { padding: 0; overflow-y: auto; height: 100%; font-family: var(--font-text); font-size: 12.5px; color: var(--text-normal); background: var(--background-primary); scrollbar-width: thin; container-type: inline-size; }
+.vault-dashboard.op-panel { padding: 0; overflow-y: auto; height: 100%; font-family: var(--font-text); font-size: var(--vd-fs-md); line-height: 20px; color: var(--text-normal); background: var(--background-primary); scrollbar-width: thin; container-type: inline-size; }
 .vault-dashboard.op-panel::-webkit-scrollbar { width: 8px; }
-.vault-dashboard.op-panel::-webkit-scrollbar-thumb { background: var(--background-modifier-border); border-radius: 4px; }
+.vault-dashboard.op-panel::-webkit-scrollbar-thumb { background: var(--background-modifier-border); border-radius: var(--vd-r-s); }
 .op-panel * { box-sizing: border-box; }
-.op-panel .op-wrap { padding: 6px 16px 40px; max-width: 1180px; }
+.op-panel .op-wrap { padding: 8px 16px 40px; max-width: 1180px; }
 
 /* top line: generated-at only */
-.op-panel .op-top { display: flex; align-items: center; justify-content: space-between; color: var(--text-faint); font-size: 11px; padding: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.op-panel .op-top { display: flex; align-items: center; justify-content: space-between; color: var(--text-faint); font-size: var(--vd-fs-xs); padding: 4px 0; font-variant-numeric: tabular-nums; }
 .op-panel .op-top .bad { color: var(--color-red); }
-.op-panel .op-btn { background: none; border: 1px solid var(--background-modifier-border); color: var(--text-muted); border-radius: 4px; padding: 0 6px; cursor: pointer; font-size: 12px; line-height: 18px; }
-.op-panel .op-btn:hover { color: var(--text-normal); border-color: var(--interactive-accent); }
 
-/* lane tabs — the spine */
-.op-panel .op-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--background-modifier-border); margin: 2px 0 10px; overflow-x: auto; }
-.op-panel .tab { padding: 7px 12px; cursor: pointer; font-size: 12px; font-weight: 600; color: var(--text-muted); border-bottom: 2px solid transparent; white-space: nowrap; user-select: none; display: flex; align-items: center; gap: 6px; margin-bottom: -1px; }
+/* Icon buttons: one shape for every small action on the panel. The reset
+   covers the host's own button height, shadow and fill. */
+.op-panel .op-btn,
+.op-panel .thr-btn,
+.op-panel .rcopy,
+.op-panel .cal-x,
+.op-panel .cal-restore {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 20px;
+  height: 20px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--vd-r-s);
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-family: var(--font-text);
+  font-size: var(--vd-fs-xs);
+  font-weight: 400;
+  line-height: 16px;
+  cursor: pointer;
+  transition: opacity var(--vd-t), color var(--vd-t), background-color var(--vd-t);
+}
+.op-panel .op-btn:hover,
+.op-panel .thr-btn:hover,
+.op-panel .rcopy:hover,
+.op-panel .cal-x:hover,
+.op-panel .cal-restore:hover { color: var(--text-normal); background: var(--background-modifier-hover); }
+.op-panel .op-btn { width: 24px; height: 24px; }
+
+/* A visible keyboard focus ring on every control the panel owns. */
+.op-panel button:focus-visible,
+.op-panel summary:focus-visible,
+.vd-sw-mode:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: 2px; }
+
+/* Row actions stay out of the way until the row is hovered. They also show
+   when the row holds keyboard focus, so a tab stop is never invisible. */
+.op-panel .thr-btn,
+.op-panel .rcopy,
+.op-panel .cal-x { opacity: 0; }
+.op-panel :is(.row, .thr-row, .thr-crow, .thr-srow, .thr-mini, .attn-row, .cal-it):is(:hover, :focus-within) :is(.thr-btn, .rcopy, .cal-x),
+.op-panel :is(.thr-btn, .rcopy, .cal-x):focus-visible,
+.op-panel .thr-btn.mine,
+.op-panel .thr-note-btns .thr-btn { opacity: 1; }
+@media (hover: none) { .op-panel :is(.thr-btn, .rcopy, .cal-x) { opacity: 1; } }
+
+/* lane tabs. They wrap; a lane never scrolls off screen. */
+.op-panel .op-tabs { display: flex; flex-wrap: wrap; gap: 0 4px; border-bottom: 1px solid var(--background-modifier-border); margin: 4px 0 12px; }
+.op-panel .tab { padding: 8px 12px; cursor: pointer; color: var(--text-muted); border-bottom: 2px solid transparent; white-space: nowrap; user-select: none; display: flex; align-items: center; gap: 8px; margin-bottom: -1px; transition: color var(--vd-t), border-color var(--vd-t); }
 .op-panel .tab:hover { color: var(--text-normal); }
-.op-panel .tab.on { color: var(--text-normal); border-bottom-color: var(--interactive-accent); }
-.op-panel .tab .n { padding: 0 6px; border-radius: 8px; background: var(--background-modifier-border); color: var(--text-muted); font-size: 10px; font-weight: 700; }
-.op-panel .tab.on .n { background: var(--interactive-accent); color: var(--text-on-accent); }
-.op-panel .tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--interactive-accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 22%, transparent); }
+.op-panel .tab.on { color: var(--text-normal); font-weight: 500; border-bottom-color: var(--interactive-accent); }
+.op-panel .tab .n { color: var(--text-faint); font-size: var(--vd-fs-xs); font-weight: 400; font-variant-numeric: tabular-nums; }
+.op-panel .tab.on .n { color: var(--text-muted); }
+.op-panel .tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--color-green); }
 
 /* section headers */
-.op-panel h2 { font-size: 10.5px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; margin: 14px 0 6px; display: flex; align-items: center; gap: 8px; }
-.op-panel h2::after { content: ""; flex: 1; height: 1px; background: var(--background-modifier-border); }
-.op-panel h2 .n { color: var(--text-faint); letter-spacing: 0; text-transform: none; font-weight: 500; }
-.op-panel .empty { color: var(--text-faint); font-style: italic; padding: 4px 6px; }
+.op-panel h2 { font-size: var(--vd-fs-sm); color: var(--text-muted); font-weight: 500; margin: 16px 0 4px; display: flex; align-items: center; gap: 8px; }
+.op-panel h2 .n { color: var(--text-faint); font-weight: 400; }
+.op-panel .empty { color: var(--text-muted); padding: 4px 8px; }
 
 /* rows */
-.op-panel .row { display: grid; grid-template-columns: 8.5ch minmax(0, 1fr) auto; gap: 0 10px; align-items: baseline; padding: 5px 6px; border-radius: 5px; }
+.op-panel .row { display: grid; grid-template-columns: 8ch minmax(0, 1fr) auto; gap: 0 8px; align-items: baseline; padding: 4px 8px; border-radius: var(--vd-r-m); }
 .op-panel .row:hover { background: var(--background-modifier-hover); }
-.op-panel .row + .row { border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent); }
-.op-panel .tid { font-family: var(--font-monospace); font-weight: 600; cursor: pointer; white-space: nowrap; }
+.op-panel .row + .row { border-top: 1px solid var(--background-modifier-border); }
+.op-panel .tid { font-family: var(--font-monospace); font-size: var(--vd-fs-xs); font-weight: 500; cursor: pointer; white-space: nowrap; }
 .op-panel .tid:hover { text-decoration: underline; }
 .op-panel .row .ttl { color: var(--text-normal); min-width: 0; }
-.op-panel .row .sub { grid-column: 2 / 4; color: var(--text-muted); font-size: 11px; line-height: 1.4; margin-top: 1px; }
-.op-panel .row .meta { display: flex; gap: 8px; align-items: baseline; color: var(--text-faint); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.op-panel .row .sub { grid-column: 2 / 4; color: var(--text-muted); font-size: var(--vd-fs-sm); line-height: 16px; }
+.op-panel .row .meta { display: flex; gap: 8px; align-items: baseline; color: var(--text-faint); font-size: var(--vd-fs-xs); white-space: nowrap; font-variant-numeric: tabular-nums; }
 
-/* CLOCK and each triage column are their own (narrower) containers, nested
-   inside .op-panel's own container-size context -- a .row here can be
-   genuinely too narrow for id + title + the nowrap badge row to share one
-   line even after minmax(0, 1fr)/min-width: 0 (both already correct; the
-   badges' own min-content just doesn't leave enough room for a real title).
-   Below the threshold, stack: id + title on top, badges on their own row
-   underneath -- still compact, no more one-word-per-line squeeze. */
+/* A triage column is its own, narrower container nested inside the panel's
+   container. Below the threshold a row stacks: id and title on top, the meta
+   line underneath. */
 .op-panel .tri-col { container-type: inline-size; }
 @container (max-width: 300px) {
-	.op-panel .row { grid-template-columns: 8.5ch minmax(0, 1fr); grid-template-areas: "id ttl" "meta meta"; row-gap: 2px; }
+	.op-panel .row { grid-template-columns: 8ch minmax(0, 1fr); grid-template-areas: "id ttl" "meta meta"; row-gap: 2px; }
 	.op-panel .row .tid { grid-area: id; }
 	.op-panel .row .ttl { grid-area: ttl; }
 	.op-panel .row .meta { grid-area: meta; flex-wrap: wrap; }
 	.op-panel .row .sub { grid-column: 1 / -1; }
 }
-.op-panel .rcopy { opacity: 0; background: none; border: 0; color: var(--text-faint); cursor: pointer; padding: 0 2px; font-size: 12px; }
-.op-panel .row:hover .rcopy { opacity: 1; }
-.op-panel .rcopy:hover { color: var(--interactive-accent); }
 
-/* status colors */
+/* status colors: text only */
 .op-panel .c-active { color: var(--color-green); }
 .op-panel .c-ready { color: var(--interactive-accent); }
 .op-panel .c-needs-testing { color: var(--color-yellow); }
 .op-panel .c-blocked { color: var(--color-red); }
 .op-panel .c-waiting { color: var(--color-purple); }
 .op-panel .c-deferred, .op-panel .c-done, .op-panel .c-killed { color: var(--text-faint); }
-.op-panel .pill { font-size: 10px; padding: 1px 6px; border-radius: 8px; font-weight: 600; }
-.op-panel .pill.active { background: color-mix(in srgb, var(--color-green) 12%, transparent); color: var(--color-green); }
-.op-panel .pill.ready { background: color-mix(in srgb, var(--interactive-accent) 12%, transparent); color: var(--interactive-accent); }
-.op-panel .pill.needs-testing { background: color-mix(in srgb, var(--color-yellow) 12%, transparent); color: var(--color-yellow); }
-.op-panel .pill.blocked { background: color-mix(in srgb, var(--color-red) 12%, transparent); color: var(--color-red); }
-.op-panel .pill.waiting { background: color-mix(in srgb, var(--color-purple) 12%, transparent); color: var(--color-purple); }
+.op-panel .pill { font-size: var(--vd-fs-xs); color: var(--text-muted); white-space: nowrap; }
+.op-panel .pill.active { color: var(--color-green); }
+.op-panel .pill.ready { color: var(--interactive-accent); }
+.op-panel .pill.needs-testing { color: var(--color-yellow); }
+.op-panel .pill.blocked { color: var(--color-red); }
+.op-panel .pill.waiting { color: var(--color-purple); }
+.op-panel .pill.flip { color: var(--text-normal); font-weight: 500; }
 
 /* badges */
-.op-panel .age { font-size: 10.5px; color: var(--text-faint); }
+.op-panel .age { font-size: var(--vd-fs-xs); color: var(--text-faint); }
 .op-panel .age.old { color: var(--color-yellow); }
 .op-panel .age.rot { color: var(--color-red); }
-.op-panel .due { font-size: 10.5px; color: var(--interactive-accent); }
+.op-panel .due { font-size: var(--vd-fs-xs); color: var(--text-muted); }
 .op-panel .due.soon { color: var(--color-yellow); }
-.op-panel .due.over { color: var(--color-red); font-weight: 600; }
+.op-panel .due.over { color: var(--color-red); }
 
 /* sprint card inside the tab */
-.op-panel .sprint { border: 1px solid var(--background-modifier-border); border-left: 3px solid var(--interactive-accent); border-radius: 8px; padding: 8px 10px 6px; margin-bottom: 10px; background: var(--background-primary); }
-.op-panel .sprint .kicker { display: flex; gap: 10px; align-items: baseline; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; flex-wrap: wrap; }
-.op-panel .sprint .kicker b { color: var(--text-normal); font-size: 12px; letter-spacing: .04em; }
-.op-panel .sprint .row .ttl { font-weight: 600; }
-.op-panel .seat { font-size: 10px; padding: 0 6px; border-radius: 8px; background: var(--background-modifier-border); color: var(--text-muted); }
+.op-panel .sprint { border: 1px solid var(--background-modifier-border); border-radius: var(--vd-r-l); padding: 8px 12px; margin-bottom: 12px; background: var(--background-primary); }
+.op-panel .sprint .kicker { display: flex; gap: 8px; align-items: baseline; font-size: var(--vd-fs-xs); color: var(--text-muted); margin-bottom: 4px; flex-wrap: wrap; }
+.op-panel .sprint .kicker b { color: var(--text-normal); font-size: var(--vd-fs-sm); font-weight: 500; }
+.op-panel .sprint .row .ttl { font-weight: 500; }
+.op-panel .seat { font-size: var(--vd-fs-xs); color: var(--text-muted); }
 .op-panel .seat.hot { color: var(--color-green); }
 .op-panel .seat.warm { color: var(--interactive-accent); }
 
-/* repo chips */
-.op-panel .repos { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 10px; }
-.op-panel .repo { font-size: 11px; padding: 2px 8px; border-radius: 10px; border: 1px solid var(--background-modifier-border); color: var(--text-muted); font-family: var(--font-monospace); display: inline-flex; gap: 6px; align-items: baseline; }
-.op-panel .repo b { color: var(--text-normal); }
+/* repo line */
+.op-panel .repos { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 4px 0 12px; }
+.op-panel .repo { font-size: var(--vd-fs-xs); color: var(--text-muted); font-family: var(--font-monospace); display: inline-flex; gap: 8px; align-items: baseline; }
+.op-panel .repo b { color: var(--text-normal); font-weight: 500; }
 .op-panel .repo .ago { color: var(--text-faint); }
 .op-panel .repo .ahead { color: var(--color-yellow); }
 .op-panel .repo .dirty { color: var(--text-faint); }
 
-.op-panel .more { padding: 4px 6px; color: var(--text-faint); font-size: 11px; }
+.op-panel .more { padding: 4px 8px; color: var(--text-faint); font-size: var(--vd-fs-xs); }
 
-/* cross-lane grid: could-do | capture (s916: CLOCK + TRIAGE moved out --
-   CLOCK into THIS WEEK per-tab, TRIAGE into the collapsed board at the very
-   bottom, see .op-cross-triage below) */
-.op-panel .op-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 22px; }
-/* every grid-item <section> needs its own min-width: 0 -- a grid item's
-   automatic minimum size defaults to its content's min-content width, NOT
-   0, regardless of the TRACK being minmax(0, 1fr) -- a row of nowrap badges
-   inside it otherwise refuses to shrink below its own min-content width and
-   bleeds into the neighboring column at narrow pane widths. */
+/* cross-lane grid */
+.op-panel .op-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 24px; }
+/* A grid item's automatic minimum size is its content's min-content width,
+   not 0, whatever the track says. Without this a row of nowrap badges refuses
+   to shrink and bleeds into the next column at narrow pane widths. */
 .op-panel .op-grid > section { min-width: 0; }
-/* @container, not @media: .op-panel lives in a narrow Obsidian pane inside
-   a wide (1920-2560px) app window, so a viewport media query never fires in
-   real use -- key on the panel's own inline-size instead (container-type
-   set on .vault-dashboard.op-panel above). */
+/* @container, not @media: the panel lives in a narrow pane inside a wide app
+   window, so a viewport query never fires in real use. */
 @container (max-width: 760px) { .op-panel .op-grid { grid-template-columns: minmax(0, 1fr); } }
 
 
 /* shared hover-card skin (wi-card.ts / session-hover.ts / arc-hover.ts) */
-.op-wi-card { position: fixed; z-index: 1000; width: 380px; max-width: 90vw; background: var(--background-secondary); border: 1px solid var(--interactive-accent); border-radius: 6px; padding: 10px 12px; font-family: var(--font-monospace); font-size: 12px; color: var(--text-normal); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); pointer-events: none; }
-.op-wi-card-title { font-weight: 600; margin-bottom: 4px; }
-.op-wi-card-status { color: var(--interactive-accent); font-size: 11px; margin-bottom: 6px; }
-.op-wi-card-tip { color: var(--color-yellow); font-size: 11px; margin-bottom: 6px; }
-.op-wi-card-body { color: var(--text-muted); font-size: 11px; line-height: 1.45; }
-.op-wi-card-note { color: var(--text-faint); font-size: 10.5px; font-style: italic; margin-top: 4px; }
-.op-wi-card-foot { display: flex; justify-content: space-between; margin-top: 8px; color: var(--text-faint); font-size: 10px; }
-.op-sess-card-evs { margin-top: 6px; display: flex; flex-direction: column; gap: 5px; }
-.op-sess-card-ev { font-size: 10.5px; color: var(--text-muted); line-height: 1.35; }
-.op-sess-card-ev b { color: var(--text-normal); text-transform: uppercase; font-size: 9.5px; letter-spacing: .04em; margin-right: 5px; }
-.op-sess-card-wi { font-family: var(--font-monospace); color: var(--interactive-accent); font-size: 10px; }
+.op-wi-card { position: fixed; z-index: 1000; width: 380px; max-width: 90vw; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); border-radius: var(--vd-r-m); padding: 12px; font-family: var(--font-text); font-size: var(--vd-fs-sm); line-height: 16px; color: var(--text-normal); box-shadow: var(--shadow-s); pointer-events: none; }
+.op-wi-card-title { font-size: var(--vd-fs-md); font-weight: 500; line-height: 20px; margin-bottom: 4px; }
+.op-wi-card-status { color: var(--text-muted); font-family: var(--font-monospace); font-size: var(--vd-fs-xs); margin-bottom: 8px; }
+.op-wi-card-tip { color: var(--text-normal); margin-bottom: 8px; white-space: pre-line; }
+.op-wi-card-body { color: var(--text-muted); }
+.op-wi-card-note { color: var(--text-muted); font-size: var(--vd-fs-xs); margin-top: 4px; }
+.op-wi-card-foot { display: flex; justify-content: space-between; gap: 8px; margin-top: 8px; color: var(--text-faint); font-size: var(--vd-fs-xs); font-variant-numeric: tabular-nums; }
+.op-sess-card-evs { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.op-sess-card-ev { color: var(--text-muted); }
+.op-sess-card-ev b { color: var(--text-normal); font-weight: 500; margin-right: 4px; }
+.op-sess-card-wi { font-family: var(--font-monospace); color: var(--text-muted); font-size: var(--vd-fs-xs); }
 
 /* ============================================================
-   Thread board (SYS-485 thread-board spec s923; v3.0.0, session 927).
-   The whole panel: one row per open thread. Layout is a 2-column grid --
-   [label · lane · phase | WIs · age · ⧉ ✕] then the session chain, then
-   the last event. @container, never @media (an Obsidian pane is not the
-   viewport). Colors come from the theme; status accents match .c-*.
+   Thread board: one row per open thread. A row is a 2-column grid:
+   [label, stream | work items, age, actions], then the session chain, then
+   the last event. @container, never @media (a pane is not the viewport).
    ============================================================ */
 .op-panel .op-board { display: flex; flex-direction: column; }
-.op-panel .thr-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main main" "chain meta" "last last"; gap: 3px 10px; padding: 7px 8px 8px 10px; border-radius: 6px; border-left: 3px solid transparent; }
-.op-panel .thr-row + .thr-row { border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 55%, transparent); }
+.op-panel .thr-row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "main main" "chain meta" "last last"; gap: 4px 8px; padding: 8px; border-radius: var(--vd-r-m); }
+/* The hairline between two rows is drawn inside the row's padding, so it
+   stays straight under the row's rounded hover surface. */
+.op-panel .thr-row + .thr-row::before { content: ""; position: absolute; top: 0; left: 8px; right: 8px; height: 1px; background: var(--background-modifier-border); }
 .op-panel .thr-row:hover { background: var(--background-modifier-hover); }
-/* s931: no accent border on .thr-row.live — the blue bracket read as an
-   unexplained legend item; the live chain node (●927 typed 3m) already
-   carries "live". New-thread rows keep the dashed edge (it means "no arc
-   yet", and the row says "new thread" in words right next to it). */
-.op-panel .thr-row.new { border-left-color: var(--text-faint); border-left-style: dashed; }
 
 .op-panel .thr-main { grid-area: main; display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.op-panel .thr-lbl { font-weight: 600; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: default; }
-.op-panel .thr-lbl.new { color: var(--text-faint); font-weight: 500; font-style: italic; flex: none; }
+.op-panel .thr-lbl { font-weight: 500; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; cursor: default; }
+.op-panel .thr-lbl.new { color: var(--text-faint); font-weight: 400; flex: none; }
 .op-panel .thr-focus { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.op-panel .thr-lane { flex: none; font-size: 10px; padding: 0 6px; border-radius: 8px; background: var(--background-modifier-border); color: var(--text-muted); font-weight: 600; line-height: 16px; }
-/* s931: .thr-phase removed — the chip re-worded the last mined event's
-   category as a present-tense state ("executing" on threads idle 40+
-   sessions). The last-event line carries the same fact honestly. */
+/* A lane name is quiet text, not a tag. */
+.op-panel .thr-lane { flex: none; font-size: var(--vd-fs-xs); color: var(--text-muted); white-space: nowrap; }
 
-.op-panel .thr-meta { grid-area: meta; align-self: center; justify-self: end; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
-.op-panel .thr-meta .tid { font-size: 10.5px; font-weight: 600; }
+.op-panel .thr-meta { grid-area: meta; align-self: center; justify-self: end; display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: var(--vd-fs-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .op-panel .thr-age { color: var(--text-faint); }
 .op-panel .thr-age.old { color: var(--color-yellow); }
-.op-panel .thr-btn { opacity: 0; background: none; border: 0; color: var(--text-faint); cursor: pointer; padding: 0 2px; font-size: 12px; line-height: 1; font-family: var(--font-text); }
-.op-panel .thr-row:hover .thr-btn, .op-panel .thr-crow:hover .thr-btn, .op-panel .attn-row:hover .thr-btn, .op-panel .thr-srow:hover .thr-btn, .op-panel .thr-btn.mine { opacity: 1; }
 .op-panel .attn-row .thr-btn.send { flex: none; }
-.op-panel .thr-btn:hover { color: var(--interactive-accent); }
-.op-panel .thr-btn.mine { font-size: 11px; color: var(--interactive-accent); padding: 0; }
+.op-panel .thr-btn.mine { min-width: 0; padding: 0 4px; color: var(--interactive-accent); }
 
-.op-panel .thr-chain { grid-area: chain; display: flex; align-items: center; flex-wrap: wrap; gap: 3px 4px; font-family: var(--font-monospace); font-size: 11px; color: var(--text-muted); }
-.op-panel .thr-s { padding: 0 6px; border-radius: 9px; border: 1px solid var(--background-modifier-border); cursor: default; line-height: 17px; }
+/* The session chain is mono text. The last event of a session colors its
+   number. A live seat is a dot plus its number: the dot's color is how
+   recently someone typed there, and a ring instead of a filled dot means the
+   join is not confirmed yet. */
+.op-panel .thr-chain { grid-area: chain; display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-family: var(--font-monospace); font-size: var(--vd-fs-xs); color: var(--text-muted); }
+.op-panel .thr-s { flex: none; cursor: default; white-space: nowrap; font-family: var(--font-monospace); font-size: var(--vd-fs-xs); color: var(--text-muted); }
 .op-panel .thr-s.dead { text-decoration: line-through; color: var(--text-faint); }
-.op-panel .thr-s.ev-shipped, .op-panel .thr-s.ev-declared_done { border-color: color-mix(in srgb, var(--color-green) 55%, transparent); }
-.op-panel .thr-s.ev-found_broken, .op-panel .thr-s.ev-dead { border-color: color-mix(in srgb, var(--color-red) 55%, transparent); }
-.op-panel .thr-s.ev-waiting_on_operator, .op-panel .thr-s.ev-waiting_on_them { border-color: color-mix(in srgb, var(--color-purple) 65%, transparent); }
-.op-panel .thr-s.live { color: var(--text-normal); border-color: var(--interactive-accent); display: inline-flex; align-items: center; gap: 5px; }
-.op-panel .thr-s.live.probable, .op-panel .thr-s.live.new { border-style: dashed; }
-.op-panel .thr-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--interactive-accent); display: inline-block; }
-.op-panel .thr-s.live.hot .thr-dot { background: var(--color-green); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-green) 22%, transparent); }
-.op-panel .thr-s.live.warm .thr-dot { background: var(--interactive-accent); }
-.op-panel .thr-s.live.cool .thr-dot, .op-panel .thr-s.live.idle .thr-dot { background: var(--text-faint); }
-.op-panel .thr-typed { font-style: normal; color: var(--text-faint); font-family: var(--font-text); font-size: 10px; }
-.op-panel .thr-arrow { color: var(--text-faint); font-size: 10px; }
+.op-panel .thr-s.ev-shipped, .op-panel .thr-s.ev-declared_done { color: var(--color-green); }
+.op-panel .thr-s.ev-found_broken, .op-panel .thr-s.ev-dead { color: var(--color-red); }
+.op-panel .thr-s.ev-waiting_on_operator, .op-panel .thr-s.ev-waiting_on_them { color: var(--color-purple); }
+.op-panel .thr-s.live { color: var(--text-normal); display: inline-flex; align-items: center; gap: 4px; }
+.op-panel .thr-dot { display: inline-block; flex: none; width: 6px; height: 6px; border-radius: 50%; color: var(--text-faint); background: currentColor; }
+.op-panel .thr-s.live.hot .thr-dot, .op-panel .thr-sec-live .thr-dot { color: var(--color-green); }
+.op-panel .thr-s.live.warm .thr-dot { color: var(--interactive-accent); }
+.op-panel .thr-s.live.probable .thr-dot, .op-panel .thr-s.live.new .thr-dot { background: none; border: 1px solid currentColor; }
+.op-panel .thr-typed { font-style: normal; color: var(--text-faint); font-family: var(--font-text); font-size: var(--vd-fs-xs); }
+.op-panel .thr-arrow { color: var(--text-faint); }
 
-.op-panel .thr-last { grid-area: last; display: flex; gap: 7px; align-items: baseline; min-width: 0; font-size: 11.5px; color: var(--text-muted); }
-.op-panel .thr-ev { flex: none; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; }
+.op-panel .thr-last { grid-area: last; display: flex; gap: 8px; align-items: baseline; min-width: 0; font-size: var(--vd-fs-sm); line-height: 16px; color: var(--text-muted); }
+.op-panel .thr-ev { flex: none; font-size: var(--vd-fs-xs); color: var(--text-muted); font-weight: 500; }
 .op-panel .thr-ev.shipped, .op-panel .thr-ev.declared_done { color: var(--color-green); }
 .op-panel .thr-ev.found_broken, .op-panel .thr-ev.dead { color: var(--color-red); }
 .op-panel .thr-ev.waiting_on_operator, .op-panel .thr-ev.waiting_on_them { color: var(--color-purple); }
-.op-panel .thr-ev.handoff, .op-panel .thr-ev.decision, .op-panel .thr-ev.filed, .op-panel .thr-ev.root_caused { color: var(--interactive-accent); }
+.op-panel .thr-ev.handoff, .op-panel .thr-ev.decision, .op-panel .thr-ev.filed, .op-panel .thr-ev.root_caused, .op-panel .thr-ev.next { color: var(--interactive-accent); }
 .op-panel .thr-txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-.op-panel .thr-none { color: var(--text-faint); font-style: italic; }
+.op-panel .thr-none { color: var(--text-faint); }
+.op-panel .thr-was { flex: none; color: var(--text-faint); font-size: var(--vd-fs-xs); }
 
-/* live seats with no open thread (s975): one line each, under the board.
-   The old full rows spent three lines saying the board couldn't join them. */
+/* Fold and group labels share one look: small, sentence case, secondary. */
+.op-panel .thr-seats-h,
+.op-panel .attn-head,
+.op-panel .thr-closed summary,
+.op-panel .thr-older summary,
+.op-panel .sf-seat summary { font-size: var(--vd-fs-sm); line-height: 16px; font-weight: 500; color: var(--text-muted); padding: 4px 8px; }
+.op-panel summary { cursor: pointer; user-select: none; border-radius: var(--vd-r-s); transition: color var(--vd-t); }
+.op-panel summary:hover { color: var(--text-normal); }
+.op-panel .thr-seats-h .n,
+.op-panel .attn-head .n,
+.op-panel summary .n { margin-left: 4px; font-weight: 400; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+
+/* live seats with no open thread: one line each, under the board */
 .op-panel .thr-seats { margin-top: 12px; }
-.op-panel .thr-seats-h { padding: 0 10px 3px; letter-spacing: .1em; text-transform: uppercase; font-size: 10.5px; font-weight: 600; color: var(--text-faint); }
-.op-panel .thr-seats-h .n { letter-spacing: 0; text-transform: none; font-weight: 500; margin-left: 4px; }
-.op-panel .thr-srow { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 3px 8px 3px 10px; border-radius: 6px; }
-.op-panel .thr-srow:hover { background: var(--background-modifier-hover); }
-.op-panel .thr-srow .thr-focus { flex: 1 1 auto; font-size: 11.5px; }
-.op-panel .thr-smeta { flex: none; display: flex; align-items: baseline; gap: 6px; white-space: nowrap; font-size: 11px; color: var(--text-faint); }
+.op-panel .thr-srow,
+.op-panel .thr-mini,
+.op-panel .thr-crow,
+.op-panel .attn-row { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 24px; padding: 0 8px; border-radius: var(--vd-r-m); font-size: var(--vd-fs-sm); line-height: 16px; }
+.op-panel .thr-srow:hover,
+.op-panel .thr-mini:hover,
+.op-panel .thr-crow:hover,
+.op-panel .attn-row:hover { background: var(--background-modifier-hover); }
+.op-panel .thr-srow .thr-focus { flex: 1 1 auto; }
+.op-panel .thr-smeta { flex: none; display: flex; align-items: center; gap: 8px; white-space: nowrap; font-size: var(--vd-fs-xs); color: var(--text-faint); }
 
 /* closed fold */
-.op-panel .thr-closed { margin-top: 14px; color: var(--text-faint); font-size: 11px; }
-.op-panel .thr-closed summary { cursor: pointer; letter-spacing: .1em; text-transform: uppercase; font-size: 10.5px; font-weight: 600; user-select: none; }
-.op-panel .thr-closed summary .n { letter-spacing: 0; text-transform: none; font-weight: 500; margin-left: 4px; }
-.op-panel .thr-crow { display: flex; align-items: baseline; gap: 8px; padding: 4px 10px; min-width: 0; }
-.op-panel .thr-crow .thr-lbl { font-weight: 500; color: var(--text-muted); }
-.op-panel .thr-why { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.op-panel .thr-closed { margin-top: 16px; color: var(--text-muted); font-size: var(--vd-fs-sm); }
+.op-panel .thr-crow .thr-lbl { font-weight: 400; color: var(--text-muted); }
+.op-panel .thr-why { flex: 1 1 auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 
 /* footer */
-.op-panel .op-foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid var(--background-modifier-border); color: var(--text-faint); font-size: 11px; display: flex; align-items: baseline; gap: 8px; }
+.op-panel .op-foot { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--background-modifier-border); color: var(--text-faint); font-size: var(--vd-fs-xs); display: flex; align-items: center; gap: 8px; }
+.op-panel .op-stats { display: flex; align-items: center; gap: 4px; }
 
-/* tabs wrap instead of scrolling a lane off-screen (base .op-tabs scrolls) */
-.op-panel .op-tabs { flex-wrap: wrap; overflow-x: visible; row-gap: 0; }
-
-/* narrow pane (a real Obsidian side pane, or the phone view): the meta
-   cluster gets its own line under the chain so a long chain never wraps
-   around it, and the row buttons stay visible since there is no hover on a
-   touch surface (SYS-497 read-only view) */
+/* Narrow pane (a real side pane, or the phone view): the meta cluster gets
+   its own line under the chain so a long chain never wraps around it, and the
+   row actions stay visible since there is no hover on a touch surface. */
 @container (max-width: 540px) {
 	.op-panel .thr-row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "chain" "meta" "last"; }
 	.op-panel .thr-meta { justify-self: start; flex-wrap: wrap; white-space: normal; }
@@ -537,158 +578,138 @@
 }
 
 
-/* ============================================================
-   Session 931: WI chip badges + OVERDUE strip + "older" fold.
-   Badges ride inside .tid (the chip) so they move with it; only three
-   states exist: overdue (red, days), due within 7d (yellow), all tasks
-   ticked (green ✓ = "close it?"). Waiting-on-who / age are tooltip-only.
-   ============================================================ */
-/* --- thread → stream → work sections (s984): the hand-declared spine --- */
-/* s988 operator feedback: section titles read like rows (same 12.5px as .thr-lbl) and
-   14px of section margin vanished next to the rows' own bulk. Bigger name + real air. */
-.op-panel .thr-sec { margin-top: 28px; }
-.op-panel .thr-sec:first-child { margin-top: 6px; }
-.op-panel .thr-sec-h { display: flex; align-items: baseline; gap: 10px; min-width: 0; padding: 4px 10px 6px; margin-bottom: 4px; border-bottom: 1px solid var(--background-modifier-border); }
-.op-panel .thr-sec-name { font-size: 15px; font-weight: 700; color: var(--text-normal); white-space: nowrap; letter-spacing: .01em; }
-.op-panel .thr-sec-focus { flex: 1 1 auto; font-size: 11.5px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.op-panel .thr-next { flex: none; font-size: 10.5px; color: var(--text-faint); font-style: italic; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.op-panel .thr-cold { flex: none; font-size: 10px; padding: 0 6px; border-radius: 8px; line-height: 16px; font-weight: 600; color: var(--color-cyan, var(--text-muted)); background: color-mix(in srgb, var(--color-cyan, var(--text-muted)) 14%, transparent); }
+/* --- thread, stream, work sections: the hand-declared spine ---
+   More space above a section than inside it, so each section reads as one
+   block. The name is the one 600 weight on the panel. */
+.op-panel .thr-sec { margin-top: 24px; }
+.op-panel .thr-sec:first-child { margin-top: 8px; }
+.op-panel .thr-sec-h { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 4px 8px; margin-bottom: 4px; border-bottom: 1px solid var(--background-modifier-border); }
+.op-panel .thr-sec-name { font-size: var(--vd-fs-xl); line-height: 24px; font-weight: 600; color: var(--text-normal); white-space: nowrap; }
+.op-panel .thr-sec-focus { flex: 1 1 auto; font-size: var(--vd-fs-sm); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-panel .thr-next { flex: none; font-size: var(--vd-fs-xs); color: var(--text-faint); max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-panel .thr-cold { flex: none; font-size: var(--vd-fs-xs); color: var(--text-faint); white-space: nowrap; }
 .op-panel .thr-sec.cold .thr-sec-name { color: var(--text-muted); }
-.op-panel .thr-sec-live { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; color: var(--color-green); font-weight: 600; }
-.op-panel .thr-sec .thr-older { margin-top: 4px; padding-left: 10px; }
-.op-panel .thr-stream { flex: none; font-size: 10px; padding: 0 6px; border-radius: 8px; line-height: 16px; font-weight: 600; color: var(--text-muted); background: color-mix(in srgb, var(--background-modifier-border) 70%, transparent); }
-.op-panel .thr-recur { flex: none; font-size: 10px; padding: 0 6px; border-radius: 8px; line-height: 16px; font-weight: 600; color: var(--color-yellow); background: color-mix(in srgb, var(--color-yellow) 12%, transparent); }
-.op-panel .thr-working { flex: none; font-size: 10px; color: var(--color-yellow); font-style: normal; margin-left: 4px; }
-.op-panel .thr-mini { display: flex; align-items: baseline; gap: 8px; min-width: 0; padding: 2px 8px 2px 10px; border-radius: 6px; font-size: 11.5px; }
-.op-panel .thr-mini:hover { background: var(--background-modifier-hover); }
-.op-panel .thr-mini .thr-lbl { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.op-panel .thr-mtxt { flex: 1 1 auto; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.op-panel .thr-mtxt .thr-ev { margin-right: 5px; }
-.op-panel .thr-mini .thr-btn { opacity: 0; }
-.op-panel .thr-mini:hover .thr-btn { opacity: 1; }
+.op-panel .thr-sec-live { flex: none; align-self: center; display: inline-flex; align-items: center; gap: 4px; font-size: var(--vd-fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.op-panel .thr-sec .thr-older { margin-top: 4px; }
+.op-panel .thr-stream { flex: none; font-size: var(--vd-fs-xs); color: var(--text-muted); white-space: nowrap; }
+.op-panel .thr-recur { flex: none; font-size: var(--vd-fs-xs); color: var(--color-yellow); white-space: nowrap; }
+.op-panel .thr-working { flex: none; font-family: var(--font-text); font-style: normal; font-size: var(--vd-fs-xs); color: var(--color-yellow); white-space: nowrap; }
+.op-panel .thr-mini .thr-lbl { flex: none; max-width: 45%; }
+.op-panel .thr-mtxt { flex: 1 1 auto; min-width: 0; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-panel .thr-mtxt .thr-ev { margin-right: 4px; }
 
-.op-panel .thr-older { margin-top: 12px; color: var(--text-faint); font-size: 11px; }
-.op-panel .thr-older summary { cursor: pointer; letter-spacing: .1em; text-transform: uppercase; font-size: 10.5px; font-weight: 600; user-select: none; }
-.op-panel .thr-older summary .n { letter-spacing: 0; text-transform: none; font-weight: 500; margin-left: 4px; }
-.op-panel .thr-older .thr-row { opacity: 0.75; }
-.op-panel .tid .tb { font-family: var(--font-text); font-style: normal; font-weight: 700; font-size: 9px; margin-left: 3px; padding: 0 4px; border-radius: 7px; line-height: 13px; vertical-align: 1px; display: inline-block; letter-spacing: 0; }
-.op-panel .tb.over { background: color-mix(in srgb, var(--color-red) 18%, transparent); color: var(--color-red); }
-.op-panel .tb.due { background: color-mix(in srgb, var(--color-yellow) 20%, transparent); color: var(--color-yellow); }
-.op-panel .tb.flip { background: color-mix(in srgb, var(--color-green) 20%, transparent); color: var(--color-green); }
-body.theme-dark .op-panel .tb.due { color: var(--color-yellow); }
-body.theme-dark .op-panel .tb.flip { color: var(--color-green); }
+.op-panel .thr-older { margin-top: 12px; color: var(--text-muted); font-size: var(--vd-fs-sm); }
+.op-panel .thr-older .thr-lbl { color: var(--text-muted); }
 
-/* OVERDUE strip: sits BELOW the active thread board (operator ruling s931:
-   "active threads area … and then overdue items"). One row per working WI
-   whose due: has passed, most overdue first. Renders nothing when clean. */
-.op-panel .op-attn { margin: 10px 0 4px; padding: 5px 0 3px; border-top: 1px solid var(--background-modifier-border); }
-.op-panel .attn-since.over { color: var(--color-red); font-weight: 700; }
-.op-panel .attn-head { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-faint); font-weight: 600; margin: 2px 0 3px; display: flex; align-items: center; gap: 6px; }
-.op-panel .attn-head .n { padding: 0 6px; border-radius: 8px; background: color-mix(in srgb, var(--color-red) 18%, transparent); color: var(--color-red); font-size: 10px; font-weight: 700; letter-spacing: 0; }
-.op-panel .attn-row { display: flex; align-items: baseline; gap: 7px; padding: 3px 6px 3px 4px; border-radius: 5px; font-size: 11.5px; min-width: 0; }
-.op-panel .attn-row:hover { background: var(--background-modifier-hover); }
+/* Work item chips carry a mark only in three states: overdue (red, days),
+   due within a week (yellow), every task ticked (green check). Text only. */
+.op-panel .tid .tb { display: inline-flex; align-items: center; margin-left: 4px; font-family: var(--font-text); font-style: normal; font-weight: 400; font-size: var(--vd-fs-xs); vertical-align: middle; }
+.op-panel .tb.over { color: var(--color-red); }
+.op-panel .tb.due { color: var(--color-yellow); }
+.op-panel .tb.flip { color: var(--color-green); }
+
+/* Overdue strip, below the thread board. One row per working item whose due
+   date has passed, most overdue first. Renders nothing when clean. */
+.op-panel .op-attn { margin-top: 16px; padding-top: 8px; border-top: 1px solid var(--background-modifier-border); }
+.op-panel .attn-head { display: flex; align-items: baseline; }
 .op-panel .attn-row.dim { opacity: 0.5; }
-.op-panel .attn-k { flex: none; width: 14px; text-align: center; font-style: normal; font-weight: 700; font-size: 11px; color: var(--text-faint); }
+.op-panel .attn-k { flex: none; width: 16px; text-align: center; font-style: normal; font-weight: 500; font-size: var(--vd-fs-xs); color: var(--text-faint); }
 .op-panel .attn-row.rule .attn-k { color: var(--color-red); }
 .op-panel .attn-row.question .attn-k { color: var(--interactive-accent); }
 .op-panel .attn-row.handoff .attn-k { color: var(--interactive-accent); }
-.op-panel .attn-row .tid { font-size: 10.5px; flex: none; }
-.op-panel .attn-lbl { flex: none; max-width: 40%; font-weight: 600; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.op-panel .attn-seat { flex: none; font-family: var(--font-monospace); font-size: 10.5px; color: var(--text-muted); }
+/* Ids share one column width, so the text after them starts on one line. */
+.op-panel .attn-row .tid { flex: none; min-width: 8ch; }
+.op-panel .attn-lbl { flex: none; max-width: 40%; font-weight: 500; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.op-panel .attn-seat { flex: none; font-family: var(--font-monospace); font-size: var(--vd-fs-xs); color: var(--text-muted); }
 .op-panel .attn-txt { flex: 1 1 auto; min-width: 0; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.op-panel .attn-files { flex: none; font-size: 10px; color: var(--text-faint); }
-.op-panel .attn-since { flex: none; font-size: 10.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
-.op-panel .attn-more { font-size: 10.5px; color: var(--text-faint); padding: 1px 6px 2px 25px; }
+.op-panel .attn-files { flex: none; font-size: var(--vd-fs-xs); color: var(--text-faint); }
+.op-panel .attn-since { flex: none; font-size: var(--vd-fs-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.op-panel .attn-since.over { color: var(--color-red); }
+.op-panel .attn-more { font-size: var(--vd-fs-xs); line-height: 16px; color: var(--text-faint); padding: 4px 8px; }
 
 
-/* ── Thread notes + next-step (session 941) ─────────────────────────
-   op_note: the operator's own per-thread note (inline ✎ editor, saved to the
-   ledger's _notes map). next-step: an open thread whose last mined event was a
-   closer (shipped/decision) shows the live WI's next task instead of the closer. */
+/* ── Thread notes and next step ─────────────────────────────────────
+   The operator's own note on a thread, with an inline editor. An open thread
+   whose last mined event was a closer shows the live item's next task. */
 .op-panel .thr-note-wrap { grid-column: 1 / -1; }
-.op-panel .thr-ev.next { color: var(--interactive-accent); }
-.op-panel .thr-was { flex: none; margin-left: 6px; color: var(--text-faint); font-size: 9px; font-style: italic; text-transform: uppercase; letter-spacing: .04em; }
-.op-panel .thr-note { margin: 3px 0 1px; padding: 4px 8px; border-radius: 5px; background: color-mix(in srgb, var(--interactive-accent) 8%, transparent); border-left: 2px solid color-mix(in srgb, var(--interactive-accent) 55%, transparent); color: var(--text-normal); font-size: 12px; line-height: 1.45; cursor: text; white-space: pre-wrap; }
-.op-panel .thr-note:hover { background: color-mix(in srgb, var(--interactive-accent) 14%, transparent); }
-.op-panel .thr-note-txt { white-space: pre-wrap; }
+.op-panel .thr-note { display: flex; align-items: flex-start; gap: 8px; padding: 4px 8px; border-radius: var(--vd-r-s); background: var(--background-secondary); color: var(--text-normal); font-size: var(--vd-fs-sm); line-height: 16px; cursor: text; transition: background-color var(--vd-t); }
+.op-panel .thr-note:hover { background: var(--background-modifier-hover); }
+.op-panel .thr-note .vd-ic { height: 16px; color: var(--text-muted); }
+.op-panel .thr-note-txt { min-width: 0; white-space: pre-wrap; }
 .op-panel .thr-note-editor[hidden] { display: none; }
-.op-panel .thr-note-editor:not([hidden]) { margin: 4px 0 2px; display: flex; flex-direction: column; gap: 6px; }
-.op-panel .thr-summary { padding: 6px 8px; border-radius: 5px; background: var(--background-secondary); color: var(--text-muted); font-size: 11px; line-height: 1.5; border-left: 2px solid var(--background-modifier-border); white-space: pre-wrap; }
-.op-panel .thr-note-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 46px; padding: 6px 8px; border-radius: 5px; border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); font-family: var(--font-text); font-size: 12px; line-height: 1.45; }
-.op-panel .thr-note-input:focus { outline: none; border-color: var(--interactive-accent); }
-.op-panel .thr-note-btns { display: flex; gap: 6px; }
-.op-panel .thr-note-btns .thr-btn { opacity: 1; border: 1px solid var(--background-modifier-border); border-radius: 4px; padding: 1px 10px; font-size: 11px; }
+.op-panel .thr-note-editor:not([hidden]) { margin-top: 4px; display: flex; flex-direction: column; gap: 8px; }
+.op-panel .thr-summary { padding: 8px; border-radius: var(--vd-r-s); background: var(--background-secondary); color: var(--text-muted); font-size: var(--vd-fs-sm); line-height: 16px; white-space: pre-wrap; }
+.op-panel .thr-note-input { width: 100%; box-sizing: border-box; resize: vertical; min-height: 48px; padding: 8px; border-radius: var(--vd-r-m); border: 1px solid var(--background-modifier-border); background: var(--background-primary); color: var(--text-normal); font-family: var(--font-text); font-size: var(--vd-fs-sm); line-height: 16px; }
+.op-panel .thr-note-input:focus { outline: none; box-shadow: none; border-color: var(--interactive-accent); }
+.op-panel .thr-note-btns { display: flex; gap: 8px; }
+.op-panel .thr-note-btns .thr-btn { height: 24px; padding: 0 12px; border: 1px solid var(--background-modifier-border); font-size: var(--vd-fs-sm); color: var(--text-normal); }
 .op-panel .thr-btn.note-save { color: var(--text-on-accent); background: var(--interactive-accent); border-color: var(--interactive-accent); }
 .op-panel .thr-btn.note-save:hover { background: var(--interactive-accent-hover); color: var(--text-on-accent); }
 
-/* ── SYS-518 ranking surfaces (session 975) ─────────────────────────
-   Big rocks + Do now, from data.surfaces (s954 model). Reuses the overdue
-   strip's row idiom (.op-attn / .attn-row / .attn-txt); only the rank badge,
-   effort/cost chips and the seat-runnable fold are new. */
-.op-panel .op-surf .attn-head .n { background: color-mix(in srgb, var(--interactive-accent) 18%, transparent); color: var(--interactive-accent); }
+/* ── Ranking surfaces: Big rocks and Do now ─────────────────────────
+   They reuse the overdue strip's row. The rank is a quiet number in its own
+   column; a client item's rank is purple, an undetermined one is faint. */
 .op-panel .op-surf .attn-head + .attn-head,
 .op-panel .op-surf .attn-row + .attn-head,
 .op-panel .op-surf .sf-seat + .attn-head,
-.op-panel .op-surf .attn-more + .attn-head { margin-top: 8px; }
-.op-panel .sf-rank { flex: none; width: 16px; height: 16px; line-height: 16px; text-align: center; border-radius: 4px; font-style: normal; font-weight: 700; font-size: 10.5px; font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--interactive-accent) 14%, transparent); color: var(--interactive-accent); }
-.op-panel .sf-rank.client { background: color-mix(in srgb, var(--color-purple) 14%, transparent); color: var(--color-purple); }
-.op-panel .sf-rank.undet { background: var(--background-modifier-border); color: var(--text-muted); }
-.op-panel .sf-meta { flex: none; display: flex; align-items: baseline; gap: 6px; }
-.op-panel .sf-eff { font-size: 10px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
-.op-panel .sf-cost { font-size: 10px; font-weight: 600; color: var(--color-yellow); }
-.op-panel .sf-start { font-size: 10px; font-weight: 600; color: var(--color-orange, var(--color-yellow)); }
-.op-panel .sf-seat { margin: 2px 0 0 25px; color: var(--text-faint); font-size: 11px; }
-.op-panel .sf-seat summary { cursor: pointer; letter-spacing: .1em; text-transform: uppercase; font-size: 10px; font-weight: 600; user-select: none; }
-.op-panel .sf-seat summary .n { letter-spacing: 0; text-transform: none; font-weight: 500; margin-left: 2px; }
-.op-panel .sf-row .pill { flex: none; white-space: nowrap; }
+.op-panel .op-surf .attn-more + .attn-head { margin-top: 12px; }
+.op-panel .sf-rank { flex: none; width: 16px; text-align: right; font-style: normal; font-weight: 500; font-size: var(--vd-fs-xs); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.op-panel .sf-rank.client { color: var(--color-purple); }
+.op-panel .sf-rank.undet { color: var(--text-faint); }
+.op-panel .sf-meta { flex: none; display: flex; align-items: baseline; gap: 8px; }
+.op-panel .sf-eff { font-size: var(--vd-fs-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.op-panel .sf-cost { font-size: var(--vd-fs-xs); color: var(--color-yellow); }
+.op-panel .sf-start { font-size: var(--vd-fs-xs); color: var(--color-orange, var(--color-yellow)); }
+/* The fold and the "+N more" line sit under the id column, past the rank. */
+.op-panel .op-surf .attn-more,
+.op-panel .sf-seat { margin-left: 24px; }
+.op-panel .sf-seat summary { font-weight: 400; }
+.op-panel .sf-note { margin-left: 8px; color: var(--text-faint); }
+.op-panel .sf-row .pill { flex: none; }
 
-/* ── Calendar area (SYS-485, session 975) ───────────────────────────
+/* ── Calendar area ──────────────────────────────────────────────────
    Top of the panel: today, tomorrow, and one day-sized "next" block split
    into the three days after. Three equal columns when the pane is wide;
-   today + tomorrow side by side with next below at mid width; one stack when
-   narrow (the next block keeps its three-way split at every width). */
-.op-panel .op-cal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 6px 0 8px; }
+   today and tomorrow side by side with next below at mid width; one stack
+   when narrow (the next block keeps its three-way split at every width). */
+.op-panel .op-cal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0 12px; }
 @container (min-width: 520px) { .op-panel .op-cal { grid-template-columns: repeat(2, minmax(0, 1fr)); } .op-panel .cal-day.next { grid-column: 1 / -1; } }
 @container (min-width: 820px) { .op-panel .op-cal { grid-template-columns: repeat(3, minmax(0, 1fr)); } .op-panel .cal-day.next { grid-column: auto; } }
-.op-panel .cal-day { min-width: 0; border: 1px solid var(--background-modifier-border); border-radius: 6px; padding: 5px 7px 6px; background: var(--background-secondary); }
-.op-panel .cal-day.today { border-top: 2px solid var(--interactive-accent); }
-.op-panel .cal-head { display: flex; align-items: baseline; gap: 7px; margin-bottom: 3px; font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--text-faint); }
-.op-panel .cal-head b { font-weight: 700; color: var(--text-muted); }
+.op-panel .cal-day { min-width: 0; border: 1px solid var(--background-modifier-border); border-radius: var(--vd-r-l); padding: 8px 12px; background: var(--background-secondary); }
+.op-panel .cal-head { display: flex; align-items: center; gap: 8px; min-height: 20px; margin-bottom: 4px; font-size: var(--vd-fs-sm); color: var(--text-faint); }
+.op-panel .cal-head b { font-weight: 500; color: var(--text-muted); }
 .op-panel .cal-day.today .cal-head b { color: var(--interactive-accent); }
-.op-panel .cal-date { letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
-.op-panel .cal-err { margin-left: auto; letter-spacing: 0; text-transform: none; color: var(--color-yellow); cursor: help; }
-.op-panel .op-cal-err { font-size: 10.5px; color: var(--color-yellow); margin: 6px 0; }
-.op-panel .cal-it { display: flex; align-items: baseline; gap: 6px; min-width: 0; padding: 2px 2px; border-radius: 4px; font-size: 11.5px; }
+.op-panel .cal-date { font-size: var(--vd-fs-xs); font-variant-numeric: tabular-nums; }
+.op-panel .cal-err { margin-left: auto; font-size: var(--vd-fs-xs); color: var(--color-yellow); cursor: help; }
+.op-panel .op-cal-err { font-size: var(--vd-fs-xs); color: var(--color-yellow); margin: 8px 0; }
+/* An item's hover surface reaches 4px past its text on both sides, so the
+   text itself lines up with the day name above it. */
+.op-panel .cal-it { position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; margin: 0 -4px; padding: 0 4px; border-radius: var(--vd-r-s); font-size: var(--vd-fs-sm); line-height: 16px; }
 .op-panel .cal-it:hover { background: var(--background-modifier-hover); }
 .op-panel .cal-it.dim { opacity: 0.5; }
-.op-panel .cal-it .tid { font-size: 10.5px; flex: none; }
+.op-panel .cal-it .tid { flex: none; }
 .op-panel .cal-txt { flex: 1 1 auto; min-width: 0; color: var(--text-normal); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.op-panel .cal-when { flex: none; font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
-.op-panel .cal-loc { flex: none; max-width: 30%; font-size: 10.5px; color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.op-panel .cal-k { flex: none; font-size: 9.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 0 4px; border-radius: 3px; background: color-mix(in srgb, var(--color-red) 16%, transparent); color: var(--color-red); }
-.op-panel .cal-it.start .cal-k { background: color-mix(in srgb, var(--color-orange, var(--color-yellow)) 16%, transparent); color: var(--color-orange, var(--color-yellow)); }
+.op-panel .cal-when { flex: none; font-size: var(--vd-fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.op-panel .cal-loc { flex: none; max-width: 30%; font-size: var(--vd-fs-xs); color: var(--text-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.op-panel .cal-k { flex: none; font-size: var(--vd-fs-xs); color: var(--color-red); }
+.op-panel .cal-it.start .cal-k { color: var(--color-orange, var(--color-yellow)); }
+.op-panel .cal-carry { flex: none; font-size: var(--vd-fs-xs); color: var(--text-faint); }
 .op-panel .cal-it .thr-lane { flex: none; }
-.op-panel .cal-none { font-size: 11px; color: var(--text-faint); font-style: italic; padding: 2px 2px; }
+.op-panel .cal-none { min-height: 20px; padding: 2px 0; font-size: var(--vd-fs-sm); line-height: 16px; color: var(--text-faint); }
 .op-panel .cal-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
-.op-panel .cal-sub { min-width: 0; padding: 0 5px; }
+.op-panel .cal-sub { min-width: 0; padding: 0 12px; }
 .op-panel .cal-sub + .cal-sub { border-left: 1px solid var(--background-modifier-border); }
 .op-panel .cal-sub:first-child { padding-left: 0; }
-.op-panel .cal-subhead { font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; margin-bottom: 2px; }
+.op-panel .cal-sub:last-child { padding-right: 0; }
+.op-panel .cal-subhead { display: flex; align-items: center; gap: 4px; min-height: 20px; font-size: var(--vd-fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .op-panel .cal-sub.wknd .cal-subhead, .op-panel .cal-day.wknd .cal-date { color: var(--text-faint); }
-.op-panel .cal-sub .cal-it { flex-wrap: wrap; row-gap: 0; }
-.op-panel .cal-sub .cal-txt { flex-basis: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 11px; color: var(--text-muted); }
-/* ✕ = hide from the dashboard only. Hover-revealed where there is hover; a
-   faint always-on mark on touch, where hover never happens. */
-.op-panel .cal-it { position: relative; }
-.op-panel .cal-x { flex: none; margin-left: auto; padding: 0 3px; border: 0; background: none; box-shadow: none; height: auto; font-size: 10px; line-height: 1.4; color: var(--text-faint); cursor: pointer; opacity: 0; }
-.op-panel .cal-it:hover .cal-x, .op-panel .cal-x:focus-visible { opacity: 1; }
-.op-panel .cal-x:hover { color: var(--text-error, var(--color-red)); background: none; }
-@media (hover: none) { .op-panel .cal-x { opacity: .55; } }
-.op-panel .cal-sub .cal-x { position: absolute; top: 1px; right: 0; }
-.op-panel .cal-carry { flex: none; font-size: 9.5px; letter-spacing: .04em; padding: 0 4px; border-radius: 3px; color: var(--text-muted); border: 1px dashed var(--background-modifier-border); }
-.op-panel .cal-restore { margin-left: auto; padding: 0 4px; border: 0; background: none; box-shadow: none; height: auto; font-size: 10px; letter-spacing: 0; text-transform: none; color: var(--text-faint); cursor: pointer; }
-.op-panel .cal-restore:hover { color: var(--text-accent); background: none; }
-.op-panel .cal-subhead { display: flex; align-items: baseline; gap: 4px; }
+.op-panel .cal-sub .cal-it { flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
+.op-panel .cal-sub .cal-txt { flex-basis: 100%; white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; color: var(--text-muted); }
+/* The hide button removes an item from the dashboard only. In the compact
+   three-day split it sits in the item's top right corner. */
+.op-panel .cal-x { margin-left: auto; }
+.op-panel .cal-sub .cal-x { position: absolute; top: 2px; right: 0; }
+.op-panel .cal-restore { margin-left: auto; padding: 0 4px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
 /* ============================================================
    Switcher: a button in every window's title bar, and the list it opens.
@@ -698,55 +719,64 @@ body.theme-dark .op-panel .tb.flip { color: var(--color-green); }
 body.vd-switcher.mod-windows:not(.is-fullscreen):not(.mod-system-rtl),
 body.vd-switcher.mod-linux:not(.is-fullscreen):not(.mod-system-rtl) { --frame-right-space: calc(170px - var(--frame-ribbon-right, 0px)); }
 .titlebar-button.vd-sw-btn { position: relative; }
-.titlebar-button.vd-sw-btn svg { width: 15px; height: 15px; }
-.titlebar-button.vd-sw-btn.has-waiting::after { content: ""; position: absolute; top: 9px; right: 10px; width: 7px; height: 7px; border-radius: 50%; background: #35d07f; box-shadow: 0 0 0 1.5px #0b0b0b; }
+.titlebar-button.vd-sw-btn svg { width: 16px; height: 16px; }
+.titlebar-button.vd-sw-btn.has-waiting::after { content: ""; position: absolute; top: 8px; right: 12px; width: 6px; height: 6px; border-radius: 50%; background: var(--color-green); }
 
 .modal.vd-sw { width: min(640px, 94vw); max-height: 82vh; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .modal.vd-sw .modal-header, .modal.vd-sw .modal-header-button, .modal.vd-sw .modal-close-button { display: none; }
 .modal.vd-sw .modal-content { display: flex; flex-direction: column; min-height: 0; margin: 0; padding: 0; }
-.vd-sw-input { flex: none; width: 100%; height: 44px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--background-modifier-border); border-radius: 0; background: transparent; font-size: 16px; box-shadow: none; }
+.vd-sw-input { flex: none; width: 100%; height: 44px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--background-modifier-border); border-radius: 0; background: transparent; font-size: var(--vd-fs-xl); box-shadow: none; }
 .vd-sw-input:focus, .vd-sw-input:hover { border-color: var(--background-modifier-border); box-shadow: none; }
-.vd-sw-bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 16px 2px; font-size: 13px; color: var(--text-muted); }
-.vd-sw-mode { padding: 2px 10px; border-radius: 12px; border: 1px solid var(--background-modifier-border); cursor: pointer; }
+.vd-sw-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 16px 0; font-size: var(--vd-fs-sm); color: var(--text-muted); }
+/* The grouping choice: the active one is a small surface step, not a fill. */
+.vd-sw-mode { padding: 2px 8px; border-radius: var(--vd-r-s); cursor: pointer; transition: color var(--vd-t), background-color var(--vd-t); }
 .vd-sw-mode:hover { color: var(--text-normal); }
-.vd-sw-mode.is-active { color: var(--text-on-accent); background: var(--interactive-accent); border-color: var(--interactive-accent); }
-.vd-sw-head { flex: none; padding: 10px 16px 2px; font-size: 14px; color: var(--text-normal); }
+.vd-sw-mode.is-active { color: var(--text-normal); background: var(--background-modifier-hover); }
+.vd-sw-head { flex: none; padding: 8px 16px 0; font-size: var(--vd-fs-lg); color: var(--text-normal); }
 .vd-sw-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; }
-.vd-sw-group { padding: 10px 8px 3px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }
-.vd-sw-row { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border-radius: 6px; font-size: 14.5px; cursor: pointer; }
+.vd-sw-group { padding: 12px 8px 4px; font-size: var(--vd-fs-sm); font-weight: 500; color: var(--text-muted); }
+.vd-sw-row { box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border-radius: var(--vd-r-m); font-size: var(--vd-fs-lg); cursor: pointer; }
 .vd-sw-row.is-selected { background: var(--background-modifier-hover); }
-.vd-sw-dot { flex: none; align-self: center; width: 9px; height: 9px; border-radius: 50%; background: var(--text-faint); }
-.vd-sw-dot.is-busy { background: #e8590c; }
-.vd-sw-dot.is-done { background: #35d07f; box-shadow: 0 0 0 1.5px #0b0b0b; }
+/* A seat's state is its dot: idle faint, working orange, finished green.
+   The word beside it stays quiet. */
+.vd-sw-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--text-faint); }
+.vd-sw-dot.is-busy { background: var(--color-orange); }
+.vd-sw-dot.is-done { background: var(--color-green); }
 .vd-sw-title { flex: none; max-width: 62%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-normal); }
-.vd-sw-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-muted); }
-.vd-sw-aux { flex: none; font-size: 12px; color: var(--text-faint); }
-.vd-sw-aux.is-done { color: #35d07f; }
-.vd-sw-empty { padding: 18px 8px; color: var(--text-muted); }
-.vd-sw-hint { flex: none; padding: 7px 16px; border-top: 1px solid var(--background-modifier-border); font-size: 12px; color: var(--text-faint); }
+.vd-sw-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vd-fs-md); color: var(--text-muted); }
+.vd-sw-aux { flex: none; font-size: var(--vd-fs-sm); color: var(--text-faint); }
+.vd-sw-empty { padding: 16px 8px; color: var(--text-muted); }
+.vd-sw-hint { flex: none; padding: 8px 16px; border-top: 1px solid var(--background-modifier-border); font-size: var(--vd-fs-sm); color: var(--text-faint); }
 /* Privacy veil (screen sharing): free text is blurred; session numbers and fixed words stay. */
-.modal-container.is-veiled .vd-sw-private, .modal-container.is-veiled .vd-sw-input { filter: blur(5px); }
+.modal-container.is-veiled .vd-sw-private, .modal-container.is-veiled .vd-sw-input { filter: blur(6px); }
 
 /* ============================================================
    Home base: the panel in the main window's right sidebar.
    ============================================================ */
-.vd-home { display: flex; flex-direction: column; height: 100%; padding: 0; font-size: 14.5px; }
-.vd-home-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 10px 10px; }
-.vd-home-head { display: flex; align-items: center; gap: 8px; padding: 14px 6px 4px; font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); }
-.vd-home-count { padding: 0 7px; border-radius: 9px; font-size: 12px; letter-spacing: 0; color: #fff; background: #e8590c; }
-.vd-home-empty { padding: 4px 6px; color: var(--text-muted); }
-.vd-home-warn { margin: 4px 6px; font-size: 13px; color: var(--text-error, var(--color-red)); }
-.vd-home-row { padding: 7px 6px; border-radius: 6px; }
-.vd-home-seat { display: flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.vd-home { display: flex; flex-direction: column; height: 100%; padding: 0; font-size: var(--vd-fs-lg); }
+.vd-home-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; }
+.vd-home-head { display: flex; align-items: center; gap: 8px; padding: 12px 8px 4px; font-size: var(--vd-fs-sm); font-weight: 500; color: var(--text-muted); }
+/* The one count in a container: what has arrived, and how many seats are open. */
+.vd-home-count { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: var(--vd-r-m); font-size: var(--vd-fs-xs); font-variant-numeric: tabular-nums; color: var(--text-normal); background: var(--background-modifier-border); }
+.vd-home-empty { padding: 4px 8px; font-size: var(--vd-fs-md); color: var(--text-muted); }
+.vd-home-warn { margin: 4px 8px; font-size: var(--vd-fs-md); color: var(--text-error, var(--color-red)); }
+.vd-home-row { padding: 8px; border-radius: var(--vd-r-m); }
+.vd-home-seat { box-sizing: border-box; display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; cursor: pointer; }
 .vd-home-seat:hover { background: var(--background-modifier-hover); }
 .vd-home-arrival { border: 1px solid var(--background-modifier-border); margin: 4px 0; }
 .vd-home-title { color: var(--text-normal); }
 .vd-home-seat .vd-home-title { flex: none; }
-.vd-home-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--text-muted); }
-.vd-home-foot { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
-.vd-home-hand { flex: none; height: 26px; font-size: 13px; }
-.vd-home-btn { flex: none; height: 26px; padding: 0 10px; font-size: 13px; }
-.vd-home-send { flex: none; display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--background-modifier-border); }
-.vd-home-pick { flex: none; height: 32px; font-size: 14px; }
-.vd-home-line { flex: 1 1 0; min-width: 0; height: 32px; font-size: 14.5px; }
-body.privacy-veil .vd-home .vd-sw-private, body.privacy-veil .vd-home-line { filter: blur(5px); }
+.vd-home-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vd-fs-md); color: var(--text-muted); }
+.vd-home-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.vd-home-hand { flex: none; height: 28px; font-size: var(--vd-fs-md); }
+.vd-home-btn { flex: none; height: 28px; padding: 0 12px; font-size: var(--vd-fs-md); }
+.vd-home-send { flex: none; display: flex; gap: 8px; padding: 8px; border-top: 1px solid var(--background-modifier-border); }
+.vd-home-pick { flex: none; height: 32px; font-size: var(--vd-fs-lg); }
+.vd-home-line { flex: 1 1 0; min-width: 0; height: 32px; font-size: var(--vd-fs-lg); }
+body.privacy-veil .vd-home .vd-sw-private, body.privacy-veil .vd-home-line { filter: blur(6px); }
+
+/* Motion is three short color and opacity fades. Turn them off on request. */
+@media (prefers-reduced-motion: reduce) {
+  .vault-dashboard *,
+  .vd-sw-mode { transition: none !important; }
+}

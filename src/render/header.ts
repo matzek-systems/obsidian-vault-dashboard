@@ -6,5 +6,5 @@ export function renderHeader(data: Any, genError?: string | null): string {
 	const timeStr = esc(String(data?.generated || "").slice(11, 16));
 	const secs = data?.gen_ms != null ? (data.gen_ms / 1000).toFixed(1) : "?";
 	const err = genError ? ` · <span class="bad">generator: ${esc(genError)}</span>` : "";
-	return `generated ${timeStr} · ${secs}s${err}`;
+	return `Generated ${timeStr} · ${secs}s${err}`;
 }
