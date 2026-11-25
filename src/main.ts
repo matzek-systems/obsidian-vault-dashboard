@@ -477,14 +477,56 @@ class DashboardSettingTab extends PluginSettingTab {
 // Dedicated pane (own ribbon icon) for the live process monitor.
 // Extracted from DashboardView so the dashboard stays roadmap-focused.
 
+const keyOf = (n: Node): string | null => n.nodeType === 1 ? (n as Element).getAttribute("data-key") : null;
+
+/** Make `live` look like `next` without replacing a node whose shape has not changed. The
+ *  view repaints on a timer; a focused button, a hovered row and selected text must outlive
+ *  that. Children that all carry `data-key` are matched by key, so a row that stays in the
+ *  list keeps its node even when rows are added or removed around it. Nodes carry no
+ *  listeners of their own: clicks and keys are handled once, on the panel. */
+function patchInto(live: Element, next: Element): void {
+	for (const a of Array.from(live.attributes)) if (!next.hasAttribute(a.name)) live.removeAttribute(a.name);
+	for (const a of Array.from(next.attributes)) if (live.getAttribute(a.name) !== a.value) live.setAttribute(a.name, a.value);
+	const was = Array.from(live.childNodes), now = Array.from(next.childNodes);
+	if (now.length > 0 && was.length > 0 && now.every(n => keyOf(n) !== null) && was.every(n => keyOf(n) !== null)) {
+		const old = new Map(was.map(n => [keyOf(n), n as Element]));
+		const kept = new Set(now.map(keyOf));
+		let at: ChildNode | null = live.firstChild;
+		for (const n of now) {
+			while (at && !kept.has(keyOf(at))) at = at.nextSibling;
+			const match = old.get(keyOf(n));
+			if (match && match.nodeName === n.nodeName) {
+				old.delete(keyOf(n));
+				patchInto(match, n as Element);
+				if (match === at) at = at.nextSibling;
+				else live.insertBefore(match, at);
+			} else {
+				live.insertBefore(n, at);
+			}
+		}
+		for (const gone of old.values()) gone.remove();
+		return;
+	}
+	const same = was.length === now.length && was.every((n, i) => n.nodeType === now[i].nodeType && n.nodeName === now[i].nodeName);
+	if (!same) { live.replaceChildren(...now); return; }
+	was.forEach((n, i) => {
+		if (n.nodeType === 1) patchInto(n as Element, now[i] as Element);
+		else if (n.nodeValue !== now[i].nodeValue) n.nodeValue = now[i].nodeValue;
+	});
+}
+
 class ProcessStatusView extends ItemView {
 	private plugin: DashboardPlugin;
 	private timer: ReturnType<typeof setInterval> | null = null;
 	private panelEl: HTMLElement | null = null;
 	private sessEl: HTMLElement | null = null;
 	/** Open group rows, keyed by label minus its "(N)" count so a changing count
-	 *  doesn't collapse the group on the next 3s refresh. */
+	 *  doesn't collapse the group on the next refresh. */
 	private expandedGroups = new Set<string>();
+	/** What the two panels show now. A click reads its row from here, not from a closure,
+	 *  so a row that was patched in place always acts on the data it displays. */
+	private payload: ProcessStatusPayload | null = null;
+	private sessRows: SessionRow[] = [];
 
 	constructor(leaf: WorkspaceLeaf, plugin: DashboardPlugin) {
 		super(leaf);
@@ -500,6 +542,16 @@ class ProcessStatusView extends ItemView {
 		this.contentEl.addClass("vault-process-status-view");
 		this.panelEl = this.contentEl.createDiv({ cls: "dash-process-status" });
 		this.sessEl = this.contentEl.createDiv({ cls: "dash-process-status dash-sessions" });
+		for (const el of [this.panelEl, this.sessEl]) {
+			el.addEventListener("click", (ev) => this.act(ev));
+			el.addEventListener("keydown", (ev) => {
+				// A group row is a div with role="button": give it the keys a button has.
+				if (ev.key !== "Enter" && ev.key !== " ") return;
+				if (!(ev.target instanceof HTMLElement) || ev.target.getAttribute("role") !== "button") return;
+				ev.preventDefault();
+				this.act(ev);
+			});
+		}
 		await this.refresh();
 		this.timer = setInterval(() => this.refresh(), PROCESS_STATUS_REFRESH_MS);
 	}
@@ -513,6 +565,42 @@ class ProcessStatusView extends ItemView {
 		await this.renderSessions();
 	}
 
+	/** Put a freshly built panel on screen by patching the live one. If the focused control
+	 *  had to be replaced (its row changed shape), focus goes to its replacement. */
+	private commit(live: HTMLElement, next: HTMLElement): void {
+		const doc = live.ownerDocument;
+		const held = doc.activeElement instanceof HTMLElement && live.contains(doc.activeElement) ? doc.activeElement : null;
+		const focusKey = held?.getAttribute("data-focus") ?? null;
+		for (const cls of Array.from(live.classList)) next.classList.add(cls);
+		patchInto(live, next);
+		if (held && !held.isConnected && focusKey) {
+			for (const el of Array.from(live.querySelectorAll<HTMLElement>("[data-focus]"))) {
+				if (el.getAttribute("data-focus") === focusKey) { el.focus({ preventScroll: true }); break; }
+			}
+		}
+	}
+
+	/** One handler for every control in the two panels. */
+	private act(ev: Event): void {
+		if (!(ev.target instanceof Element)) return;
+		const el = ev.target.closest<HTMLElement>("[data-act]");
+		if (!el || (el instanceof HTMLButtonElement && el.disabled)) return;
+		const id = el.dataset.id ?? "";
+		const proc = () => this.payload?.processes.find(p => p.label === id);
+		const sess = () => this.sessRows.find(r => r.num === id);
+		switch (el.dataset.act) {
+			case "group":
+				if (this.expandedGroups.has(id)) this.expandedGroups.delete(id);
+				else this.expandedGroups.add(id);
+				void this.renderProcesses();
+				break;
+			case "launch": { const p = proc(); if (p) this.launchProcess(p); break; }
+			case "restart": { const p = proc(); if (p) this.launchProcess({ ...p, launch: p.restart }); break; }
+			case "resume": { const r = sess(); if (r && r.uuid && r.resumable) this.resumeInSeat(r.uuid, r.num); break; }
+			case "copy": { const r = sess(); if (r) this.copyText(r.uuid, `s${r.num} uuid`); break; }
+		}
+	}
+
 	private async renderProcesses(): Promise<void> {
 		if (!this.panelEl || !this.panelEl.isConnected) return;
 		let payload: ProcessStatusPayload | null = null;
@@ -522,9 +610,13 @@ class ProcessStatusView extends ItemView {
 		} catch (_) {
 			// File missing or unreadable — render an empty stub
 		}
-		const el = this.panelEl;
-		el.empty();
+		this.payload = payload;
+		const el = this.panelEl.ownerDocument.createElement("div");
+		this.buildProcesses(el, payload);
+		this.commit(this.panelEl, el);
+	}
 
+	private buildProcesses(el: HTMLElement, payload: ProcessStatusPayload | null): void {
 		const header = el.createDiv({ cls: "dash-ps-header" });
 		const left = header.createDiv({ cls: "dash-ps-header-left" });
 		const titleIcon = left.createSpan({ cls: "dash-ps-title-icon" });
@@ -559,11 +651,11 @@ class ProcessStatusView extends ItemView {
 		}
 
 		const table = el.createDiv({ cls: "dash-ps-table" });
-		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head" });
+		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head", attr: { "data-key": "head" } });
 		head.createEl("span", { text: "process" });
-		head.createEl("span", { text: "pid" });
-		head.createEl("span", { text: "ram" });
-		head.createEl("span", { text: "port" });
+		head.createEl("span", { text: "pid", cls: "dash-ps-pid" });
+		head.createEl("span", { text: "ram", cls: "dash-ps-ram" });
+		head.createEl("span", { text: "port", cls: "dash-ps-port" });
 		head.createEl("span", { text: "uptime" });
 
 		for (const p of payload.processes) {
@@ -573,18 +665,17 @@ class ProcessStatusView extends ItemView {
 			const groupKey = p.label.replace(/\s*\(\d+\)$/, "");
 			const open = isGroup && this.expandedGroups.has(groupKey);
 			const rowCls = `dash-ps-row dash-ps-${p.status}${isDup ? " dash-ps-dup-row" : ""}${isGroup ? " dash-ps-group" : ""}`;
-			const row = table.createDiv({ cls: rowCls });
+			const row = table.createDiv({ cls: rowCls, attr: { "data-key": `p:${groupKey}` } });
 			const labelEl = row.createDiv({ cls: "dash-ps-label" });
 			if (isGroup) {
 				const chev = labelEl.createSpan({ cls: "dash-ps-chevron" });
 				setIcon(chev, open ? "chevron-down" : "chevron-right");
 				row.setAttr("role", "button");
+				row.setAttr("tabindex", "0");
 				row.setAttr("aria-expanded", String(open));
-				row.onclick = () => {
-					if (this.expandedGroups.has(groupKey)) this.expandedGroups.delete(groupKey);
-					else this.expandedGroups.add(groupKey);
-					void this.renderProcesses();
-				};
+				row.setAttr("data-act", "group");
+				row.setAttr("data-id", groupKey);
+				row.setAttr("data-focus", `group:${groupKey}`);
 			} else {
 				const dot = labelEl.createSpan({ cls: `dash-ps-dot dash-ps-dot-${p.status}${isDup ? "-dup" : ""}` });
 				dot.textContent = "•";
@@ -620,27 +711,27 @@ class ProcessStatusView extends ItemView {
 				text: this.formatUptime(p.uptime_seconds),
 				cls: "dash-ps-uptime",
 			});
-			// Launch / Restart get their own line under the row (SYS-544): inside the
+			// Launch / Restart get their own line under the row: inside the
 			// uptime cell they crowded the numbers and misaligned the column.
 			const canLaunch = p.status === "stopped" && !!p.launch?.length;
 			const canRestart = p.status === "running" && !!p.restart?.length;
 			if (canLaunch || canRestart) {
 				const actions = row.createDiv({ cls: "dash-ps-row-actions" });
 				if (canLaunch) {
-					const btn = actions.createEl("button", { text: "Launch", cls: "dash-ps-launch" });
+					const btn = actions.createEl("button", { text: "Launch", cls: "dash-ps-launch",
+						attr: { "data-act": "launch", "data-id": p.label, "data-focus": `launch:${p.label}` } });
 					btn.title = `python ${p.launch!.join(" ")}`;
-					btn.onclick = (ev) => { ev.stopPropagation(); this.launchProcess(p); };
 				}
 				if (canRestart) {
-					const btn = actions.createEl("button", { text: "Restart", cls: "dash-ps-launch" });
+					const btn = actions.createEl("button", { text: "Restart", cls: "dash-ps-launch",
+						attr: { "data-act": "restart", "data-id": p.label, "data-focus": `restart:${p.label}` } });
 					btn.title = `python ${p.restart!.join(" ")}`;
-					btn.onclick = (ev) => { ev.stopPropagation(); this.launchProcess({ ...p, launch: p.restart }); };
 				}
 			}
 
 			if (open) {
 				for (const c of kids) {
-					const crow = table.createDiv({ cls: "dash-ps-row dash-ps-running dash-ps-child" });
+					const crow = table.createDiv({ cls: "dash-ps-row dash-ps-running dash-ps-child", attr: { "data-key": `c:${groupKey}:${c.pid}` } });
 					const cl = crow.createDiv({ cls: "dash-ps-label" });
 					cl.createEl("span", { text: c.script });
 					cl.title = c.script;
@@ -658,7 +749,7 @@ class ProcessStatusView extends ItemView {
 	}
 
 	/** Run a stopped row's launcher (collector-declared, idempotent). Detached so a
-	 *  slow --ensure (Tailscale wake-up) never blocks the renderer; the 3s refresh
+	 *  slow --ensure (Tailscale wake-up) never blocks the renderer; the next refresh
 	 *  flips the row to running once the port answers. */
 	private launchProcess(p: ProcessEntry): void {
 		const argv = p.launch || [];
@@ -666,7 +757,7 @@ class ProcessStatusView extends ItemView {
 		const host = this.plugin.remoteHost();
 		const py = host.pythonCmd;
 		// argv[0] is relative to the Claude dir, or `{plugin}/...` for a script that ships inside
-		// this plugin (the phone server's launcher, s948). VAULT_PATH rides along for either.
+		// this plugin (the phone server's launcher). VAULT_PATH rides along for either.
 		const script = argv[0].startsWith("{plugin}/") ? `${host.pluginDir}/${argv[0].slice(9)}` : `${host.claudeDir}/${argv[0]}`;
 		try {
 			const child = spawn(py, [script, ...argv.slice(1)],
@@ -683,8 +774,7 @@ class ProcessStatusView extends ItemView {
 	// Absorbed from workspace-shell's right-sidebar Sessions panel, which is
 	// retired: sessions and processes belong in one tab. The state dot is
 	// informational (attached / live / detached); every open row offers
-	// resume + uuid, nothing else (operator directive, session 914 — reverses
-	// the earlier "never offer resume for a live session" gating). The
+	// resume + uuid, nothing else. The
 	// two-writer guard lives where it is authoritative: workspace-shell's pane
 	// controller re-checks the transcript at spawn time and refuses to resume
 	// a session whose JSONL is still advancing. Gating it here too only hid the
@@ -700,9 +790,13 @@ class ProcessStatusView extends ItemView {
 		} catch (_) {
 			// Registry missing or unreadable
 		}
-		const el = this.sessEl;
-		el.empty();
+		const el = this.sessEl.ownerDocument.createElement("div");
+		this.buildSessions(el, registry);
+		this.commit(this.sessEl, el);
+	}
 
+	private buildSessions(el: HTMLElement, registry: SessionRegistry | null): void {
+		this.sessRows = [];
 		const header = el.createDiv({ cls: "dash-ps-header" });
 		const left = header.createDiv({ cls: "dash-ps-header-left" });
 		const titleIcon = left.createSpan({ cls: "dash-ps-title-icon" });
@@ -715,7 +809,7 @@ class ProcessStatusView extends ItemView {
 		}
 
 		const attached = this.attachedUuids();
-		const rows: SessionRow[] = [];
+		const rows: SessionRow[] = this.sessRows;
 		for (const [num, s] of Object.entries(registry.sessions)) {
 			if ((s.status ?? "active") !== "active") continue;
 			const leaf = s.uuid ? attached.get(s.uuid) : undefined;
@@ -744,15 +838,15 @@ class ProcessStatusView extends ItemView {
 		}
 
 		const table = el.createDiv({ cls: "dash-ps-table dash-sess-table" });
-		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head" });
+		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head", attr: { "data-key": "head" } });
 		head.createEl("span", { text: "session" });
 		head.createEl("span", { text: "focus" });
-		head.createEl("span", { text: "write zone" });
+		head.createEl("span", { text: "write zone", cls: "dash-sess-zone" });
 		head.createEl("span", { text: "date" });
-		head.createEl("span", { text: "" });
+		head.createEl("span", { text: "", cls: "dash-sess-actions" });
 
 		for (const r of rows) {
-			const row = table.createDiv({ cls: `dash-ps-row dash-ps-running dash-sess-row-${r.state}` });
+			const row = table.createDiv({ cls: `dash-ps-row dash-ps-running dash-sess-row-${r.state}`, attr: { "data-key": `s:${r.num}` } });
 			const labelEl = row.createDiv({ cls: "dash-ps-label" });
 			const dot = labelEl.createSpan({ cls: `dash-ps-dot dash-sess-dot-${r.state}` });
 			dot.textContent = "•";
@@ -773,7 +867,8 @@ class ProcessStatusView extends ItemView {
 			row.createEl("span", { text: r.date || "—", cls: "dash-ps-uptime" });
 
 			const actions = row.createDiv({ cls: "dash-sess-actions" });
-			const btn = actions.createEl("button", { cls: "dash-sess-btn dash-sess-resume-btn", text: "resume" });
+			const btn = actions.createEl("button", { cls: "dash-sess-btn dash-sess-resume-btn", text: "resume",
+				attr: { "data-act": "resume", "data-id": r.num, "data-focus": `resume:${r.num}` } });
 			if (!r.uuid || !r.resumable) {
 				btn.disabled = true;
 				btn.title = r.uuid ? "Transcript not found — nothing to resume" : "No uuid on this registry row";
@@ -783,16 +878,12 @@ class ProcessStatusView extends ItemView {
 					: r.state === "attached"
 						? "Reopen in a new seat. If the old seat is wedged, close it (or taskkill its claude) so it can't come back as a second writer."
 						: "Reopen this session in a workspace-shell seat (claude --resume)";
-				btn.addEventListener("click", () => this.resumeInSeat(r.uuid, r.num));
 			}
 
-			const uuidBtn = actions.createEl("button", { cls: "dash-sess-btn", text: "uuid" });
+			const uuidBtn = actions.createEl("button", { cls: "dash-sess-btn", text: "uuid",
+				attr: { "data-act": "copy", "data-id": r.num, "data-focus": `copy:${r.num}` } });
 			uuidBtn.disabled = !r.uuid;
 			uuidBtn.title = r.uuid ? `Copy ${r.uuid}` : "No uuid on this registry row";
-			uuidBtn.addEventListener("click", (e) => {
-				e.stopPropagation();
-				this.copyText(r.uuid, `s${r.num} uuid`);
-			});
 		}
 	}
 
