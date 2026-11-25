@@ -13,8 +13,8 @@ const EVENT_LABEL: Record<string, string> = {
 	root_caused: "root caused",
 	false_alarm: "false alarm",
 	handoff: "handoff",
-	dead: "dead session",
-	filed: "WI filed",
+	dead: "ended without closing",
+	filed: "work item filed",
 	decision: "decision",
 	waiting_on_operator: "waiting on you",
 	waiting_on_them: "waiting on them",
@@ -55,7 +55,7 @@ export class SessionHover {
 		const events = (row.events || []).map((ev: Any) =>
 			`<div class="op-sess-card-ev"><b>${esc(EVENT_LABEL[ev.type] || ev.type)}</b>${ev.wi ? ` <span class="op-sess-card-wi">${esc(ev.wi)}</span>` : ""}<div>${esc(ev.text)}</div></div>`
 		).join("");
-		const html = `<div class="op-wi-card-title">s${esc(row.n)}${row.dead ? " (dead)" : ""} · ${esc(row.date)}</div>`
+		const html = `<div class="op-wi-card-title">Session ${esc(row.n)} · ${esc(row.date)}${row.dead ? " · ended without closing" : ""}</div>`
 			+ `<div class="op-wi-card-body">${esc(row.note || "")}</div>`
 			+ (events ? `<div class="op-sess-card-evs">${events}</div>` : "")
 			+ `<div class="op-wi-card-foot"><span>${esc((row.lanes || [row.lane]).join(", "))}</span>${row.arc ? `<span>${esc(row.arc)}</span>` : ""}</div>`;

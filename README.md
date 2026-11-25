@@ -3,7 +3,7 @@
 An Obsidian plugin for the vault system with two views and one app:
 
 - **Dashboard**: the operator board (what needs you, overdue work, seats, live threads).
-- **Process Status**: the PC's background processes, with Launch and Restart.
+- **Processes**: the PC's background processes and the open sessions, with Start, Restart and Resume.
 - **The remote app**: the same board plus your Claude seats on your phone or in a desktop
   browser, over your own Tailscale network. The server lives in `remote-server/` and the
   plugin starts and stops it.
