@@ -58,13 +58,13 @@ export class ArcHover {
 		const wiRows: Any[] = a.wi_rows || [];
 		const wisHtml = wiRows.length
 			? `<div class="op-sess-card-evs">${wiRows.map(wiRowLine).join("")}</div>`
-			: (a.wis && a.wis.length ? `<div class="op-wi-card-body">${esc(a.wis.join(", "))}</div>` : `<div class="op-wi-card-body">no WIs</div>`);
-		const closed = a.closed ? `<div class="op-wi-card-note">closed — ${esc(a.closed.by === "wis" ? "every WI on the thread is terminal or parked" : (a.closed.reason || a.closed.by || "closed"))}</div>` : "";
+			: (a.wis && a.wis.length ? `<div class="op-wi-card-body">${esc(a.wis.join(", "))}</div>` : `<div class="op-wi-card-body">No work items</div>`);
+		const closed = a.closed ? `<div class="op-wi-card-note">Closed: ${esc(a.closed.by === "wis" ? "every work item is done or parked" : (a.closed.reason || a.closed.by || "no reason given"))}</div>` : "";
 		const html = `<div class="op-wi-card-title">${esc(a.label)}</div>`
 			+ `<div class="op-wi-card-body">${esc(arcSpan(a))}${a.phase && a.phase !== "open" ? ` · ${esc(a.phase)}` : ""}</div>`
 			+ wisHtml
 			+ closed
-			+ `<div class="op-wi-card-foot"><span>${a.open ? "open" : "closed"}</span>${a.lane ? `<span>${esc(a.lane)}</span>` : ""}</div>`;
+			+ `<div class="op-wi-card-foot"><span>${a.open ? "Open" : "Closed"}</span>${a.lane ? `<span>${esc(a.lane)}</span>` : ""}</div>`;
 		this.cardEl = showCard(html, event, "op-sess-card");
 	}
 
