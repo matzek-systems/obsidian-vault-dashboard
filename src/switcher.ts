@@ -3,7 +3,7 @@ import type DashboardPlugin from "./main";
 import { Arrival, DeskSeat, SeatWatch } from "./seat-watch";
 import { appWindows, electronWindowOf, remote } from "./electron-window";
 import { LayoutMode, layoutRects } from "./switcher-layout";
-import { GROUP_MODES, Row, groupRows, laneOfPath, matches } from "./switcher-model";
+import { GROUP_MODES, GroupMode, Row, groupRows, laneOfPath, matches } from "./switcher-model";
 import { WS_VIEW } from "./seat-send";
 import { SessionInfo, arrivalLine, jumpTo, sessionInfo, settleArrival, typeToSeat } from "./desk";
 
@@ -77,6 +77,9 @@ export class Switcher {
 class SwitcherModal extends Modal {
 	private inputEl: HTMLInputElement;
 	private barEl: HTMLElement;
+	/** The grouping choice is a radio group: one tab stop, arrow keys inside it. */
+	private chips = new Map<GroupMode, HTMLButtonElement>();
+	private regroupHint: HTMLElement;
 	private headEl: HTMLElement;
 	private listEl: HTMLElement;
 	private rows: Row[] = [];
@@ -93,15 +96,49 @@ class SwitcherModal extends Modal {
 		super(plugin.app);
 		this.modalEl.addClass("vd-sw");
 		this.inputEl = this.contentEl.createEl("input", { cls: "vd-sw-input", attr: { type: "text", placeholder: "Jump to a seat, note or arrival", spellcheck: "false" } });
-		this.barEl = this.contentEl.createDiv({ cls: "vd-sw-bar" });
+		this.barEl = this.contentEl.createDiv({ cls: "vd-sw-bar", attr: { role: "radiogroup", "aria-label": "Group by" } });
+		this.barEl.createSpan({ cls: "vd-sw-bar-label", text: "Group by" });
+		GROUP_MODES.forEach((m, i) => {
+			const chip = this.barEl.createEl("button", { cls: "vd-sw-mode", text: m.label, attr: { type: "button", role: "radio" } });
+			// A mouse click hands the keyboard back to the input; a key press stays on the chip.
+			chip.addEventListener("click", ev => this.setMode(m.mode, ev.detail === 0));
+			chip.addEventListener("keydown", ev => {
+				const step = ev.key === "ArrowRight" ? 1 : ev.key === "ArrowLeft" ? -1 : 0;
+				if (step === 0) return;
+				ev.preventDefault();
+				this.setMode(GROUP_MODES[(i + step + GROUP_MODES.length) % GROUP_MODES.length].mode, true);
+			});
+			this.chips.set(m.mode, chip);
+		});
 		this.headEl = this.contentEl.createDiv({ cls: "vd-sw-head vd-sw-private" });
 		this.listEl = this.contentEl.createDiv({ cls: "vd-sw-list" });
-		this.contentEl.createDiv({ cls: "vd-sw-hint", text: "↑ ↓ move   Enter go   Tab regroup   Esc close" });
+		const hintEl = this.contentEl.createDiv({ cls: "vd-sw-hint" });
+		const hint = (keys: string[], does: string): HTMLElement => {
+			const item = hintEl.createSpan({ cls: "vd-sw-hint-item" });
+			for (const key of keys) item.createEl("kbd", { cls: "vd-sw-key", text: key });
+			item.createSpan({ text: does });
+			return item;
+		};
+		hint(["↑", "↓"], "to move");
+		hint(["Enter"], "to go");
+		this.regroupHint = hint(["Tab"], "to regroup");
+		hint(["Esc"], "to close");
 		this.inputEl.addEventListener("input", () => { this.selected = 0; this.paint(); });
 		this.scope.register([], "ArrowDown", () => { this.select(this.selected + 1); return false; });
 		this.scope.register([], "ArrowUp", () => { this.select(this.selected - 1); return false; });
-		this.scope.register([], "Enter", () => { this.choose(this.shown[this.selected]); return false; });
-		this.scope.register([], "Tab", () => { this.nextMode(); return false; });
+		// On a grouping chip, Enter presses the chip.
+		this.scope.register([], "Enter", () => { if (this.onChip()) return; this.choose(this.shown[this.selected]); return false; });
+		this.scope.register([], "Tab", () => { if (this.onChip()) this.inputEl.focus(); else this.nextMode(); return false; });
+		// Shift+Tab moves between the input and the grouping chips.
+		this.scope.register(["Shift"], "Tab", () => {
+			if (this.onChip() || this.routing) this.inputEl.focus();
+			else this.chips.get(this.plugin.settings.switcherGroup)?.focus();
+			return false;
+		});
+	}
+
+	private onChip(): boolean {
+		return this.barEl.contains(this.barEl.ownerDocument.activeElement);
 	}
 
 	onOpen(): void {
@@ -203,13 +240,12 @@ class SwitcherModal extends Modal {
 
 		this.headEl.setText(this.routing ? this.routing.title || this.routing.id : "");
 		this.headEl.toggle(this.routing !== null);
-		this.barEl.empty();
 		this.barEl.toggle(this.routing === null);
-		this.barEl.createSpan({ text: "Group by" });
-		for (const m of GROUP_MODES) {
-			const chip = this.barEl.createSpan({ cls: "vd-sw-mode", text: m.label });
-			chip.toggleClass("is-active", m.mode === mode);
-			chip.addEventListener("click", () => this.setMode(m.mode));
+		this.regroupHint.toggle(this.routing === null);
+		for (const [m, chip] of this.chips) {
+			chip.toggleClass("is-active", m === mode);
+			chip.setAttr("aria-checked", String(m === mode));
+			chip.tabIndex = m === mode ? 0 : -1;
 		}
 
 		this.listEl.empty();
@@ -247,12 +283,13 @@ class SwitcherModal extends Modal {
 		this.setMode(GROUP_MODES[(at + 1) % GROUP_MODES.length].mode);
 	}
 
-	private setMode(mode: typeof GROUP_MODES[number]["mode"]): void {
+	private setMode(mode: GroupMode, stayOnChip = false): void {
 		this.plugin.settings.switcherGroup = mode;
 		void this.plugin.saveData(this.plugin.settings);   // not saveSettings(): that re-renders every dashboard
 		this.selected = 0;
 		this.paint();
-		this.inputEl.focus();
+		if (stayOnChip) this.chips.get(mode)?.focus();
+		else this.inputEl.focus();
 	}
 
 	// ---------------------------------------------------------------- actions
