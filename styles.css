@@ -31,12 +31,6 @@ body {
   height: 100%;
 }
 
-.dash-empty {
-  color: var(--text-muted);
-  font-size: var(--vd-fs-sm);
-  margin: 8px 0;
-}
-
 /* Inline Lucide icons from the render layer, and icons set by Obsidian inside
    the panel: one size, one stroke, the color of the text around them. */
 .vd-ic {
@@ -52,7 +46,14 @@ body {
 }
 .vault-dashboard .svg-icon { width: 14px; height: 14px; }
 
-/* ── Process status panel ───────────────────── */
+/* ── Processes view: two panels, one table grammar ───────────
+   One 16px icon column and one text edge 24px in from it, shared by the panel
+   title, the column heads, every row and every status line. Rows are 32px.
+   Color carries status: green running, grey stopped, red for a duplicate or a
+   dead port, yellow then red for memory, yellow for a session open elsewhere.
+   A word beside the mark says what the color means. */
+
+.vault-process-status-view { container-type: inline-size; container-name: vd-ps; }
 
 .dash-process-status {
   margin: 16px;
@@ -61,181 +62,198 @@ body {
   border: 1px solid var(--background-modifier-border);
   border-radius: var(--vd-r-l);
 }
+.dash-sessions { margin-top: 0; }
 
 .dash-ps-header {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-height: 24px;
   margin-bottom: 8px;
 }
-
 .dash-ps-header-left {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 1;
+  min-width: 0;
 }
-
 .dash-ps-title-icon {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
   color: var(--text-muted);
 }
-
-.dash-ps-title-icon svg {
-  width: 14px;
-  height: 14px;
-}
-
+.dash-ps-title-icon svg { width: 14px; height: 14px; }
 .dash-process-status h2 {
   margin: 0;
   font-size: var(--vd-fs-lg);
   font-weight: 500;
+  line-height: 20px;
   color: var(--text-normal);
 }
 
-/* The total and the stale mark are quiet text. The severity classes below
-   color the total when it needs a look. */
+/* The total and the session count sit at the right of the title. The total
+   takes the memory colors below; the session count is the key to the dots. */
 .dash-ps-total {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
   font-size: var(--vd-fs-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
+.dash-sess-summary { flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: 4px 12px; }
+.dash-sess-key { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.dash-sess-key .dash-ps-dot { width: 8px; }
 
-.dash-ps-stale-badge {
+/* A status line: what is wrong, since when, and the button that fixes it.
+   Also the empty states. Same icon column and text edge as a row. */
+.dash-ps-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: var(--vd-fs-md);
+  color: var(--text-normal);
+}
+.dash-ps-notice.is-quiet { color: var(--text-muted); }
+.dash-ps-notice.is-stale .dash-ps-notice-text { color: var(--color-red); }
+.dash-ps-notice-text { flex: 1 1 auto; min-width: 0; }
+/* The monitor's own error text, under the line that says what it means. */
+.dash-ps-raw {
+  margin: 0 0 8px 24px;
+  font-family: var(--font-monospace);
   font-size: var(--vd-fs-sm);
-  color: var(--color-red);
+  line-height: 16px;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
 }
 
+/* Rows reach 8px past the text column on both sides, so a row's hover and
+   focus surface has room and its text still lines up with the title. */
 .dash-ps-table {
   display: flex;
   flex-direction: column;
+  margin: 0 -8px;
 }
 
+/* Process / PID / Memory / Port / Uptime / action */
 .dash-ps-row {
   display: grid;
   box-sizing: border-box;
-  grid-template-columns: minmax(160px, 1.4fr) 64px 72px 88px 72px;
+  grid-template-columns: minmax(160px, 1fr) 56px 88px 64px 56px 80px;
   align-items: center;
   gap: 4px 12px;
-  min-height: 28px;
+  min-height: 32px;
   padding: 4px 8px;
   border-radius: var(--vd-r-m);
   font-size: var(--vd-fs-md);
   font-variant-numeric: tabular-nums;
+  color: var(--text-normal);
 }
-
 .dash-ps-head {
+  min-height: 28px;
   color: var(--text-muted);
   font-size: var(--vd-fs-sm);
   border-bottom: 1px solid var(--background-modifier-border);
   border-radius: 0;
   margin-bottom: 4px;
 }
-
-.dash-ps-running {
-  color: var(--text-normal);
-}
-
-.dash-ps-stopped {
-  color: var(--text-faint);
-}
+/* The first head sits over the names, past the icon column. */
+.dash-ps-head > :first-child { padding-left: 24px; }
 
 .dash-ps-label {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+.dash-ps-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* The state dot. The markup carries a bullet character; it is pushed out of
-   the box and a drawn circle takes its place, so every dot is one size and
-   sits in the same 16px column as a group row's chevron. */
-.dash-ps-dot,
-.dash-ps-port-indicator {
-  position: relative;
+/* The word that says what a color means: Stopped, Duplicate, Port not answering. */
+.dash-ps-note {
   flex: none;
-  width: 16px;
-  height: 16px;
-  overflow: hidden;
-  text-indent: 24px;
+  font-size: var(--vd-fs-sm);
+  color: var(--text-muted);
   white-space: nowrap;
 }
-.dash-ps-port-indicator { width: 8px; }
-.dash-ps-dot::before,
-.dash-ps-port-indicator::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  box-sizing: border-box;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.dash-ps-dot-running { color: var(--color-green); }
-.dash-ps-dot-stopped { color: var(--text-faint); }
-
-/* Launch and Restart on a row that declares a launcher: plain host buttons. */
-.dash-ps-launch {
-  height: 24px;
-  padding: 0 8px;
-  font-size: var(--vd-fs-sm);
-  border-radius: var(--vd-r-s);
-  cursor: pointer;
-}
-
-.dash-ps-pid {
-  color: var(--text-muted);
-}
-
-.dash-ps-ram-ok   { color: var(--text-normal); }
-.dash-ps-ram-warn { color: var(--color-yellow); }
-.dash-ps-ram-high { color: var(--color-red); }
-
-.dash-ps-port {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--text-muted);
-}
-
-/* A listening port is a filled dot; a dead one is a ring. */
-.dash-ps-port-up   { color: var(--color-green); }
-.dash-ps-port-down { color: var(--color-red); }
-.dash-ps-port-down::before { background: none; border: 1px solid currentColor; }
-
-.dash-ps-uptime {
-  color: var(--text-muted);
-  text-align: right;
-}
-
+/* A process that runs twice: the red count beside its name. */
 .dash-ps-instance-count {
+  flex: none;
   font-size: var(--vd-fs-xs);
   color: var(--color-red);
 }
 
-.dash-ps-dup-row {
+/* Numbers and their heads align right. */
+.dash-ps-num {
+  text-align: right;
   color: var(--text-muted);
+  white-space: nowrap;
 }
+.dash-ps-ram { text-align: right; white-space: nowrap; }
+/* Memory: normal, yellow past the first limit, red past the second. The
+   total in the panel head takes the same three. */
+.dash-ps-ram-ok   { color: var(--text-normal); }
+.dash-ps-ram-warn { color: var(--color-yellow); }
+.dash-ps-ram-high { color: var(--color-red); }
 
-.dash-ps-dot-running-dup { color: var(--color-red); }
-
-/* Launch / Restart on their own line under the row, in line with the label. */
-.dash-ps-row-actions {
-  grid-column: 1 / -1;
+/* A port and its mark: a green dot when it answers, a red ring when it does
+   not. The head steps in by the mark's width so it ends over the digits. */
+.dash-ps-port {
   display: flex;
-  gap: 8px;
-  padding-left: 24px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
 }
+.dash-ps-head > .dash-ps-port { padding-right: 12px; }
+.dash-ps-port-indicator {
+  box-sizing: border-box;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dash-ps-port-up   { color: var(--color-green); }
+.dash-ps-port-down { color: var(--color-red); background: none; border: 1px solid currentColor; }
 
-/* Group rows (session scripts / mcp servers / other python) and their members */
+/* The state dot: one size (8px, the switcher's), in the icon column. */
+.dash-ps-dot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.dash-ps-dot::before {
+  content: "";
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dash-ps-dot-running { color: var(--color-green); }
+.dash-ps-dot-stopped { color: var(--text-faint); }
+.dash-ps-dot-running-dup,
+.dash-ps-dot-alert { color: var(--color-red); }
+.dash-ps-dot-none::before { display: none; }
+
+/* Group rows (session scripts, MCP servers, other Python) and their members */
 .dash-ps-group { cursor: pointer; }
 .dash-ps-group:hover { background: var(--background-modifier-hover); }
+.dash-ps-group:focus-visible { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .dash-ps-chevron {
   display: inline-flex;
   flex: none;
@@ -244,72 +262,88 @@ body {
   color: var(--text-muted);
 }
 .dash-ps-chevron svg { width: 14px; height: 14px; }
+/* A member is indented inside its own name cell, so its numbers stay in column. */
 .dash-ps-child {
-  padding-left: 32px;
   color: var(--text-muted);
   font-size: var(--vd-fs-sm);
 }
-.dash-ps-session {
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
+.dash-ps-child .dash-ps-label { padding-left: 24px; }
 
-/* ── Sessions tracker (Process Status view) ───────────── */
-
-.dash-sessions {
-  margin-top: 0;
-}
-
-/* 5-column layout: session / focus / write zone / date / actions */
-.dash-sess-table .dash-ps-row {
-  grid-template-columns: minmax(72px, 0.45fr) minmax(152px, 1.5fr) minmax(112px, 0.9fr) 88px 152px;
-}
-
-.dash-sess-actions {
+/* Buttons: one height, 8px apart, the host's own button look. The second
+   button of a pair is quiet, so the first reads as the one that matters. */
+.dash-ps-actions {
   display: flex;
-  gap: 4px;
-  justify-content: flex-end;
   align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
 }
-
-.dash-sess-btn {
+.dash-process-status button.dash-ps-btn {
+  flex: none;
   height: 24px;
   padding: 0 8px;
-  font-size: var(--vd-fs-xs);
+  font-size: var(--vd-fs-sm);
   border-radius: var(--vd-r-s);
   cursor: pointer;
 }
-
-.dash-sess-btn:disabled {
+/* The quiet one is an outline: same box, same right edge, no fill. */
+.dash-process-status button.dash-ps-btn.is-quiet {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+  color: var(--text-muted);
+}
+.dash-process-status button.dash-ps-btn.is-quiet:hover:not(:disabled) {
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.dash-process-status button.dash-ps-btn.is-quiet:focus-visible {
+  box-shadow: 0 0 0 3px var(--background-modifier-border-focus);
+}
+.dash-process-status button.dash-ps-btn:disabled {
   opacity: 0.4;
   cursor: default;
 }
 
-/* State dots: attached = a seat here owns it, live = another terminal owns it
-   (resume forbidden), detached = registry-open with an idle transcript. */
+/* Sessions: Session / Focus / Writes to / Idle / Date / actions */
+.dash-sess-table .dash-ps-row {
+  grid-template-columns: 72px minmax(120px, 1.5fr) minmax(80px, 0.9fr) 40px 88px 136px;
+}
+/* Session dots: green = a seat here has it open, yellow = open elsewhere (its
+   transcript is still being written), grey = on the list, not open. */
 .dash-sess-dot-attached { color: var(--color-green); }
 .dash-sess-dot-live { color: var(--color-yellow); }
 .dash-sess-dot-detached { color: var(--text-faint); }
-
-.dash-sess-resume {
-  text-align: right;
-}
-
-.dash-sess-focus {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.dash-sess-idle {
-  color: var(--text-faint);
-}
-
+.dash-sess-focus,
 .dash-sess-zone {
-  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.dash-sess-focus.is-empty,
+.dash-sess-zone { color: var(--text-muted); }
+
+/* Narrow pane (a side-by-side split). Nothing is dropped and nothing runs
+   past the panel edge: a session stacks into three lines (number, focus and
+   idle; what it writes to and its date; its buttons). The second line of the
+   head names the second line of a row. */
+@container vd-ps (max-width: 700px) {
+  .dash-sess-table .dash-ps-row { grid-template-columns: 72px minmax(0, 1fr) 88px; }
+  .dash-sess-table .dash-ps-row:not(.dash-ps-head) { padding-bottom: 8px; }
+  .dash-sess-table .dash-ps-row > .dash-sess-zone { grid-row: 2; grid-column: 1 / 3; padding-left: 24px; }
+  .dash-sess-table .dash-ps-row > .dash-sess-date { grid-row: 2; grid-column: 3; }
+  .dash-sess-table .dash-ps-row > .dash-ps-actions { grid-row: 3; grid-column: 1 / -1; justify-content: flex-start; padding-left: 24px; }
+  .dash-sess-table .dash-ps-head > .dash-ps-actions { display: none; }
+}
+/* The process table keeps all five columns, drawn tighter. The word beside a
+   name moves under it, and Start and Restart go under the row. */
+@container vd-ps (max-width: 640px) {
+  .dash-process-status { margin: 8px; padding: 12px; }
+  .dash-ps-row { grid-template-columns: minmax(0, 1fr) 44px 68px 60px 44px; column-gap: 8px; }
+  .dash-ps-row > .dash-ps-actions { grid-column: 1 / -1; justify-content: flex-start; padding-left: 24px; }
+  .dash-ps-label { flex-wrap: wrap; row-gap: 0; }
+  .dash-ps-name { max-width: calc(100% - 24px); }
+  .dash-ps-note { flex-basis: 100%; padding-left: 24px; }
+  .dash-ps-child .dash-ps-name { max-width: 100%; }
+  .dash-ps-child .dash-ps-note { padding-left: 0; }
 }
 
 /* ============================================================
@@ -725,13 +759,17 @@ body.vd-switcher.mod-linux:not(.is-fullscreen):not(.mod-system-rtl) { --frame-ri
 .modal.vd-sw { width: min(640px, 94vw); max-height: 82vh; padding: 0; display: flex; flex-direction: column; overflow: hidden; }
 .modal.vd-sw .modal-header, .modal.vd-sw .modal-header-button, .modal.vd-sw .modal-close-button { display: none; }
 .modal.vd-sw .modal-content { display: flex; flex-direction: column; min-height: 0; margin: 0; padding: 0; }
-.vd-sw-input { flex: none; width: 100%; height: 44px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--background-modifier-border); border-radius: 0; background: transparent; font-size: var(--vd-fs-xl); box-shadow: none; }
-.vd-sw-input:focus, .vd-sw-input:hover { border-color: var(--background-modifier-border); box-shadow: none; }
+/* The host styles input[type=text] and button by element; a single class loses
+   to it. These selectors are heavier on purpose. */
+.modal.vd-sw input.vd-sw-input { flex: none; width: 100%; height: 44px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--background-modifier-border); border-radius: 0; background: transparent; font-size: var(--vd-fs-xl); box-shadow: none; }
+.modal.vd-sw input.vd-sw-input:focus, .modal.vd-sw input.vd-sw-input:hover, .modal.vd-sw input.vd-sw-input:active { border-color: var(--background-modifier-border); box-shadow: none; }
 .vd-sw-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 8px 16px 0; font-size: var(--vd-fs-sm); color: var(--text-muted); }
-/* The grouping choice: the active one is a small surface step, not a fill. */
-.vd-sw-mode { padding: 2px 8px; border-radius: var(--vd-r-s); cursor: pointer; transition: color var(--vd-t), background-color var(--vd-t); }
-.vd-sw-mode:hover { color: var(--text-normal); }
-.vd-sw-mode.is-active { color: var(--text-normal); background: var(--background-modifier-hover); }
+.vd-sw-bar-label { margin-right: 4px; }
+/* The grouping choice: three real buttons. The active one is a small surface step, not a fill. */
+.vd-sw-bar button.vd-sw-mode { height: 24px; padding: 0 8px; border: 0; border-radius: var(--vd-r-s); background: none; box-shadow: none; font-size: var(--vd-fs-sm); font-weight: 400; color: var(--text-muted); cursor: pointer; transition: color var(--vd-t), background-color var(--vd-t); }
+.vd-sw-bar button.vd-sw-mode:hover { color: var(--text-normal); background: none; box-shadow: none; }
+.vd-sw-bar button.vd-sw-mode.is-active { color: var(--text-normal); background: var(--background-modifier-hover); }
+.vd-sw-bar button.vd-sw-mode:focus-visible { box-shadow: none; }
 .vd-sw-head { flex: none; padding: 8px 16px 0; font-size: var(--vd-fs-lg); color: var(--text-normal); }
 .vd-sw-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 8px 8px; }
 .vd-sw-group { padding: 12px 8px 4px; font-size: var(--vd-fs-sm); font-weight: 500; color: var(--text-muted); }
@@ -746,7 +784,10 @@ body.vd-switcher.mod-linux:not(.is-fullscreen):not(.mod-system-rtl) { --frame-ri
 .vd-sw-sub { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--vd-fs-md); color: var(--text-muted); }
 .vd-sw-aux { flex: none; font-size: var(--vd-fs-sm); color: var(--text-faint); }
 .vd-sw-empty { padding: 16px 8px; color: var(--text-muted); }
-.vd-sw-hint { flex: none; padding: 8px 16px; border-top: 1px solid var(--background-modifier-border); font-size: var(--vd-fs-sm); color: var(--text-faint); }
+/* Keys are small keycaps; each key and its word is one group. */
+.vd-sw-hint { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 16px; border-top: 1px solid var(--background-modifier-border); font-size: var(--vd-fs-sm); color: var(--text-muted); }
+.vd-sw-hint-item { display: inline-flex; align-items: center; gap: 4px; }
+.vd-sw-hint kbd.vd-sw-key { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; padding: 0 4px; border: 1px solid var(--background-modifier-border); border-radius: var(--vd-r-s); background: none; font-family: var(--font-text); font-size: var(--vd-fs-xs); line-height: 1; color: var(--text-muted); }
 /* Privacy veil (screen sharing): free text is blurred; session numbers and fixed words stay. */
 .modal-container.is-veiled .vd-sw-private, .modal-container.is-veiled .vd-sw-input { filter: blur(6px); }
 

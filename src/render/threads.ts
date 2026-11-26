@@ -318,22 +318,6 @@ export function renderSeatStrip(rows: Any[], showLane: boolean, idx: Map<string,
 	return `<div class="thr-seats"><div class="thr-seats-h">Live, no thread <span class="n">${rows.length}</span></div>${lines}</div>`;
 }
 
-/** A single-session arc as one line (s984): label · last event · age. Confetti
- *  earns a line, not three. ✕ still works so a one-off can be ruled closed. */
-function renderMiniRow(r: Any, idx: Map<string, Any>): string {
-	const l = r.last || {};
-	const ev = l.type ? `<b class="thr-ev ${esc(l.type)}">${esc(EVENT_LABEL[l.type] || l.type)}</b>` : "";
-	const recur = r.recurring
-		? `<span class="thr-recur" title="3+ sessions inside 10 days outside every declared thread">recurring</span>` : "";
-	const age = r.age_days != null ? `<span class="thr-age${r.age_days >= 10 ? " old" : ""}">${esc(r.age_days)}d</span>` : "";
-	return `<div class="thr-mini" data-thr="${esc(r.id)}" data-pickup="${esc(r.pickup || "")}">`
-		+ `<span class="thr-lbl" data-arc="${esc(r.id)}">${esc(r.label || r.id)}</span>${recur}`
-		+ `<span class="thr-mtxt">${ev}${esc(l.text || "")}</span>`
-		+ `<span class="thr-smeta">${age}${sendBtn()}`
-		+ iconBtn("thr-btn", "pickup", "copy", "Copy the pickup prompt")
-		+ iconBtn("thr-btn", "close", "x", "Close this thread") + `</span></div>`;
-}
-
 const laneEq = (a: Any, b: Any) =>
 	String(a || "").replace(/^_/, "").toLowerCase() === String(b || "").replace(/^_/, "").toLowerCase();
 

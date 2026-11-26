@@ -72,8 +72,8 @@ interface SessionRegistry {
 	sessions: Record<string, SessionEntry>;
 }
 
-/** workspace-shell's own view type. Used to tell an "attached" session (a seat
- *  in this Obsidian owns it) from one that is merely live in another terminal. */
+/** workspace-shell's own view type. Used to tell a session open in a seat in this
+ *  Obsidian ("attached") from one that is merely live in another terminal. */
 const WS_SHELL_VIEW_TYPE = "workspace-shell";
 
 type SessionState = "attached" | "live" | "detached";
@@ -85,6 +85,8 @@ interface SessionRow {
 	focus: string;
 	zone: string;
 	date: string;
+	/** Milliseconds since the transcript was last written; null when there is no transcript. */
+	idleMs: number | null;
 	resumable: boolean;
 	leaf?: WorkspaceLeaf;
 }
@@ -177,8 +179,8 @@ export default class DashboardPlugin extends Plugin {
 		this.addCommand({ id: "open-dashboard", name: "Open Dashboard", callback: () => this.activateDashboard() });
 
 		this.registerView(PROCESS_VIEW_TYPE, (leaf: WorkspaceLeaf) => new ProcessStatusView(leaf, this));
-		this.addRibbonIcon(PROCESS_ICON, "Open Process Status", () => this.activateProcessStatus());
-		this.addCommand({ id: "open-process-status", name: "Open Process Status", callback: () => this.activateProcessStatus() });
+		this.addRibbonIcon(PROCESS_ICON, "Open processes", () => this.activateProcessStatus());
+		this.addCommand({ id: "open-process-status", name: "Open processes", callback: () => this.activateProcessStatus() });
 
 		this.addSettingTab(new DashboardSettingTab(this.app, this));
 
@@ -324,7 +326,7 @@ class DashboardSettingTab extends PluginSettingTab {
 
 		if (selected.length === 0) {
 			containerEl.createEl("p", {
-				text: "Auto mode — all active roadmaps, busiest first.",
+				text: "Auto mode: all active roadmaps, busiest first.",
 				cls: "setting-item-description",
 			});
 		}
@@ -473,9 +475,100 @@ class DashboardSettingTab extends PluginSettingTab {
 
 // ── Dashboard View ── see operator-panel.ts (SYS-485, session 911)
 
-// ── Process Status View ─────────────────────────────────
-// Dedicated pane (own ribbon icon) for the live process monitor.
+// ── Processes view ──────────────────────────────────────
+// Dedicated pane (own ribbon icon): the background processes and the open sessions.
 // Extracted from DashboardView so the dashboard stays roadmap-focused.
+
+/** One name for the view: its tab, its panel title, its command and the README. */
+const VIEW_NAME = "Processes";
+/** Memory limits, in MB: at the first a number turns yellow, at the second red. */
+const ROW_MB_WARN = 300, ROW_MB_HIGH = 1000;
+const TOTAL_MB_WARN = 800, TOTAL_MB_HIGH = 2000;
+/** The monitor writes every few seconds; older than this and the numbers are not live. */
+const STALE_AFTER_S = 15;
+const LIVE_WITHIN_MS = 2 * 60 * 1000;
+/** Names longer than this are likely cut off in a narrow pane, so they get a tooltip. */
+const LONG_NAME = 28;
+/** The process monitor's own launcher, relative to the work folder. Idempotent: it does
+ *  nothing when a monitor already runs. */
+const COLLECTOR_LAUNCH = ["tools/process-status-collector.py", "--daemon"];
+const GROUP_NAMES: Record<string, string> = { "mcp servers": "MCP servers", "other python": "Other Python", "session scripts": "Session scripts" };
+/** The three places a session can be, in the words the count line and the dot's tooltip use. */
+const SESSION_STATE: Record<SessionState, string> = { attached: "open here", live: "open elsewhere", detached: "not open" };
+const SESSION_STATE_TIP: Record<SessionState, string> = {
+	attached: "Open in a seat in this Obsidian",
+	live: "Open elsewhere: its transcript is still being written, so a seat refuses to resume it until it goes idle",
+	detached: "Not open: the session is still on the list and its transcript is idle",
+};
+
+const megabytes = (mb: number): string => `${Math.round(mb).toLocaleString("en-US")} MB`;
+
+function ramSeverity(mb: number, warn: number, high: number): string {
+	if (mb >= high) return "dash-ps-ram-high";
+	if (mb >= warn) return "dash-ps-ram-warn";
+	return "dash-ps-ram-ok";
+}
+
+/** How long a process has run: 45s, 12m, 5.7h, 4.8d. */
+function uptimeText(seconds: number): string {
+	if (seconds < 60) return `${Math.round(seconds)}s`;
+	if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+	if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
+	return `${(seconds / 86400).toFixed(1)}d`;
+}
+
+/** How long a session has sat idle, in whole units: 12m, 9h, 5d. */
+function idleText(seconds: number): string {
+	if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+	if (seconds < 48 * 3600) return `${Math.round(seconds / 3600)}h`;
+	return `${Math.round(seconds / 86400)}d`;
+}
+
+/** "40 sec ago", "3 min ago", "2 hr ago", "5 days ago". */
+function ago(seconds: number): string {
+	if (seconds < 90) return `${Math.round(seconds)} sec ago`;
+	if (seconds < 90 * 60) return `${Math.round(seconds / 60)} min ago`;
+	if (seconds < 48 * 3600) return `${Math.round(seconds / 3600)} hr ago`;
+	return `${Math.round(seconds / 86400)} days ago`;
+}
+
+const keyOf = (n: Node): string | null => n.nodeType === 1 ? (n as Element).getAttribute("data-key") : null;
+
+/** Make `live` look like `next` without replacing a node whose shape has not changed. The
+ *  view repaints on a timer; a focused button, a hovered row and selected text must outlive
+ *  that. Children that all carry `data-key` are matched by key, so a row that stays in the
+ *  list keeps its node even when rows are added or removed around it. Nodes carry no
+ *  listeners of their own: clicks and keys are handled once, on the panel. */
+function patchInto(live: Element, next: Element): void {
+	for (const a of Array.from(live.attributes)) if (!next.hasAttribute(a.name)) live.removeAttribute(a.name);
+	for (const a of Array.from(next.attributes)) if (live.getAttribute(a.name) !== a.value) live.setAttribute(a.name, a.value);
+	const was = Array.from(live.childNodes), now = Array.from(next.childNodes);
+	if (now.length > 0 && was.length > 0 && now.every(n => keyOf(n) !== null) && was.every(n => keyOf(n) !== null)) {
+		const old = new Map(was.map(n => [keyOf(n), n as Element]));
+		const kept = new Set(now.map(keyOf));
+		let at: ChildNode | null = live.firstChild;
+		for (const n of now) {
+			while (at && !kept.has(keyOf(at))) at = at.nextSibling;
+			const match = old.get(keyOf(n));
+			if (match && match.nodeName === n.nodeName) {
+				old.delete(keyOf(n));
+				patchInto(match, n as Element);
+				if (match === at) at = at.nextSibling;
+				else live.insertBefore(match, at);
+			} else {
+				live.insertBefore(n, at);
+			}
+		}
+		for (const gone of old.values()) gone.remove();
+		return;
+	}
+	const same = was.length === now.length && was.every((n, i) => n.nodeType === now[i].nodeType && n.nodeName === now[i].nodeName);
+	if (!same) { live.replaceChildren(...now); return; }
+	was.forEach((n, i) => {
+		if (n.nodeType === 1) patchInto(n as Element, now[i] as Element);
+		else if (n.nodeValue !== now[i].nodeValue) n.nodeValue = now[i].nodeValue;
+	});
+}
 
 class ProcessStatusView extends ItemView {
 	private plugin: DashboardPlugin;
@@ -483,8 +576,12 @@ class ProcessStatusView extends ItemView {
 	private panelEl: HTMLElement | null = null;
 	private sessEl: HTMLElement | null = null;
 	/** Open group rows, keyed by label minus its "(N)" count so a changing count
-	 *  doesn't collapse the group on the next 3s refresh. */
+	 *  doesn't collapse the group on the next refresh. */
 	private expandedGroups = new Set<string>();
+	/** What the two panels show now. A click reads its row from here, not from a closure,
+	 *  so a row that was patched in place always acts on the data it displays. */
+	private payload: ProcessStatusPayload | null = null;
+	private sessRows: SessionRow[] = [];
 
 	constructor(leaf: WorkspaceLeaf, plugin: DashboardPlugin) {
 		super(leaf);
@@ -492,7 +589,7 @@ class ProcessStatusView extends ItemView {
 	}
 
 	getViewType(): string { return PROCESS_VIEW_TYPE; }
-	getDisplayText(): string { return "Process Status"; }
+	getDisplayText(): string { return VIEW_NAME; }
 	getIcon(): string { return PROCESS_ICON; }
 
 	async onOpen(): Promise<void> {
@@ -500,6 +597,16 @@ class ProcessStatusView extends ItemView {
 		this.contentEl.addClass("vault-process-status-view");
 		this.panelEl = this.contentEl.createDiv({ cls: "dash-process-status" });
 		this.sessEl = this.contentEl.createDiv({ cls: "dash-process-status dash-sessions" });
+		for (const el of [this.panelEl, this.sessEl]) {
+			el.addEventListener("click", (ev) => this.act(ev));
+			el.addEventListener("keydown", (ev) => {
+				// A group row is a div with role="button": give it the keys a button has.
+				if (ev.key !== "Enter" && ev.key !== " ") return;
+				if (!(ev.target instanceof HTMLElement) || ev.target.getAttribute("role") !== "button") return;
+				ev.preventDefault();
+				this.act(ev);
+			});
+		}
 		await this.refresh();
 		this.timer = setInterval(() => this.refresh(), PROCESS_STATUS_REFRESH_MS);
 	}
@@ -513,6 +620,55 @@ class ProcessStatusView extends ItemView {
 		await this.renderSessions();
 	}
 
+	/** Put a freshly built panel on screen by patching the live one. If the focused control
+	 *  had to be replaced (its row changed shape), focus goes to its replacement. */
+	private commit(live: HTMLElement, next: HTMLElement): void {
+		const doc = live.ownerDocument;
+		const held = doc.activeElement instanceof HTMLElement && live.contains(doc.activeElement) ? doc.activeElement : null;
+		const focusKey = held?.getAttribute("data-focus") ?? null;
+		for (const cls of Array.from(live.classList)) next.classList.add(cls);
+		patchInto(live, next);
+		if (held && !held.isConnected && focusKey) {
+			for (const el of Array.from(live.querySelectorAll<HTMLElement>("[data-focus]"))) {
+				if (el.getAttribute("data-focus") === focusKey) { el.focus({ preventScroll: true }); break; }
+			}
+		}
+	}
+
+	/** One handler for every control in the two panels. */
+	private act(ev: Event): void {
+		if (!(ev.target instanceof Element)) return;
+		const el = ev.target.closest<HTMLElement>("[data-act]");
+		if (!el || (el instanceof HTMLButtonElement && el.disabled)) return;
+		const id = el.dataset.id ?? "";
+		const proc = () => this.payload?.processes.find(p => p.label === id);
+		const sess = () => this.sessRows.find(r => r.num === id);
+		switch (el.dataset.act) {
+			case "group":
+				if (this.expandedGroups.has(id)) this.expandedGroups.delete(id);
+				else this.expandedGroups.add(id);
+				void this.renderProcesses();
+				break;
+			case "launch": { const p = proc(); if (p) this.launch(p.label, p.launch); break; }
+			case "restart": { const p = proc(); if (p) this.launch(p.label, p.restart); break; }
+			case "collector": this.launch("the process monitor", COLLECTOR_LAUNCH); break;
+			case "resume": { const r = sess(); if (r && r.uuid && r.resumable) this.resumeInSeat(r.uuid, r.num); break; }
+			case "copy": { const r = sess(); if (r) this.copyText(r.uuid, `the id of session ${r.num}`); break; }
+		}
+	}
+
+	/** A status line or an empty state: a dot, the words, an optional button. "alert" is a red
+	 *  dot; "stale" is a red dot and red words; "quiet" is muted words and no dot. */
+	private notice(parent: HTMLElement, text: string, tone: "alert" | "stale" | "quiet", button?: { text: string; act: string; label: string }): void {
+		const line = parent.createDiv({ cls: `dash-ps-notice is-${tone}` });
+		line.createSpan({ cls: tone === "quiet" ? "dash-ps-dot dash-ps-dot-none" : "dash-ps-dot dash-ps-dot-alert", attr: { "aria-hidden": "true" } });
+		line.createSpan({ cls: "dash-ps-notice-text", text });
+		if (button) {
+			line.createEl("button", { cls: "dash-ps-btn", text: button.text,
+				attr: { type: "button", "data-act": button.act, "data-focus": button.act, "aria-label": button.label } });
+		}
+	}
+
 	private async renderProcesses(): Promise<void> {
 		if (!this.panelEl || !this.panelEl.isConnected) return;
 		let payload: ProcessStatusPayload | null = null;
@@ -520,176 +676,162 @@ class ProcessStatusView extends ItemView {
 			const raw = await this.app.vault.adapter.read(processStatusFile());
 			payload = JSON.parse(raw);
 		} catch (_) {
-			// File missing or unreadable — render an empty stub
+			// File missing or unreadable: the panel says so and offers to start the monitor.
 		}
-		const el = this.panelEl;
-		el.empty();
+		this.payload = payload;
+		const el = this.panelEl.ownerDocument.createElement("div");
+		this.buildProcesses(el, payload);
+		this.commit(this.panelEl, el);
+	}
 
+	private buildProcesses(el: HTMLElement, payload: ProcessStatusPayload | null): void {
 		const header = el.createDiv({ cls: "dash-ps-header" });
 		const left = header.createDiv({ cls: "dash-ps-header-left" });
 		const titleIcon = left.createSpan({ cls: "dash-ps-title-icon" });
 		setIcon(titleIcon, "activity");
-		left.createEl("h2", { text: "Processes" });
+		left.createEl("h2", { text: VIEW_NAME });
 
+		// The command the button runs is its tooltip, for the day it has to be typed by hand.
+		const command = `python ${COLLECTOR_LAUNCH.join(" ")}`;
 		if (!payload) {
-			el.createEl("p", {
-				text: "Status file missing. Run: python tools/process-status-collector.py --daemon",
-				cls: "dash-empty",
-			});
+			this.notice(el, "The process monitor is not running", "alert",
+				{ text: "Start", act: "collector", label: `Start the process monitor: ${command}` });
 			return;
 		}
 
+		const restart = { text: "Restart", act: "collector", label: `Restart the process monitor: ${command}` };
 		if (payload.error) {
-			el.createEl("p", { text: `Collector error: ${payload.error}`, cls: "dash-empty" });
+			this.notice(el, "The process monitor could not read the process list", "alert", restart);
+			el.createDiv({ cls: "dash-ps-raw", text: payload.error });
 			return;
 		}
 
+		// The total takes the same yellow and red as a row, at its own limits.
 		const total = payload.total_ram_mb ?? 0;
-		header.createEl("span", {
-			text: `${total.toFixed(0)} MB`,
-			cls: `dash-ps-total ${this.ramSeverity(total, 800, 2000)}`,
-		});
+		header.createSpan({ text: `Total ${megabytes(total)}`, cls: `dash-ps-total ${ramSeverity(total, TOTAL_MB_WARN, TOTAL_MB_HIGH)}` });
 
-		const stale = (Date.now() / 1000) - payload.collected_at > 15;
-		if (stale) {
-			header.createEl("span", {
-				text: "stale",
-				cls: "dash-ps-stale-badge",
-			});
-		}
+		// The numbers below are old: say how old, in red, and offer the fix.
+		const age = Date.now() / 1000 - payload.collected_at;
+		if (age > STALE_AFTER_S) this.notice(el, `Last update ${ago(age)}`, "stale", restart);
 
 		const table = el.createDiv({ cls: "dash-ps-table" });
-		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head" });
-		head.createEl("span", { text: "process" });
-		head.createEl("span", { text: "pid" });
-		head.createEl("span", { text: "ram" });
-		head.createEl("span", { text: "port" });
-		head.createEl("span", { text: "uptime" });
+		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head", attr: { "data-key": "head" } });
+		head.createSpan({ text: "Process" });
+		head.createSpan({ text: "PID", cls: "dash-ps-pid dash-ps-num" });
+		head.createSpan({ text: "Memory", cls: "dash-ps-num" });
+		head.createSpan({ text: "Port", cls: "dash-ps-port dash-ps-num" });
+		head.createSpan({ text: "Uptime", cls: "dash-ps-num" });
 
+		const numbers = (row: HTMLElement, pid: number | null, mb: number | null, port: number | null, listening: boolean | null, uptime: number | null) => {
+			row.createSpan({ text: pid != null ? String(pid) : "", cls: "dash-ps-pid dash-ps-num" });
+			row.createSpan({ text: mb != null ? megabytes(mb) : "", cls: mb != null ? `dash-ps-ram ${ramSeverity(mb, ROW_MB_WARN, ROW_MB_HIGH)}` : "dash-ps-ram" });
+			// A port that answers has a green dot beside it; one that does not, a red ring.
+			const portEl = row.createSpan({ cls: "dash-ps-port dash-ps-num" });
+			if (port != null) {
+				portEl.createSpan({ text: String(port) });
+				portEl.createSpan({ cls: `dash-ps-port-indicator ${listening ? "dash-ps-port-up" : "dash-ps-port-down"}`,
+					attr: { "aria-label": listening ? "Answering" : "Not answering" } });
+			}
+			row.createSpan({ text: uptime != null ? uptimeText(uptime) : "", cls: "dash-ps-uptime dash-ps-num" });
+		};
+
+		const seen = new Set<string>();
 		for (const p of payload.processes) {
 			const isDup = p.label.includes("(dup)");
 			const kids = p.children || [];
 			const isGroup = kids.length > 0;
 			const groupKey = p.label.replace(/\s*\(\d+\)$/, "");
 			const open = isGroup && this.expandedGroups.has(groupKey);
-			const rowCls = `dash-ps-row dash-ps-${p.status}${isDup ? " dash-ps-dup-row" : ""}${isGroup ? " dash-ps-group" : ""}`;
-			const row = table.createDiv({ cls: rowCls });
+			const name = isGroup ? GROUP_NAMES[groupKey] ?? groupKey : p.label.replace(/\s*\(dup\)/, "");
+			const portDown = p.status === "running" && p.port != null && p.port_listening === false;
+			// A word beside the name says what the color means.
+			const note = isGroup ? `${kids.length} ${kids.length === 1 ? "process" : "processes"}`
+				: p.status === "stopped" ? "Stopped"
+				: isDup ? "Duplicate"
+				: portDown ? "Port not answering" : "";
+			let key = `p:${groupKey}`;
+			while (seen.has(key)) key += "+";
+			seen.add(key);
+
+			const row = table.createDiv({ cls: isGroup ? "dash-ps-row dash-ps-group" : "dash-ps-row", attr: { "data-key": key } });
 			const labelEl = row.createDiv({ cls: "dash-ps-label" });
 			if (isGroup) {
 				const chev = labelEl.createSpan({ cls: "dash-ps-chevron" });
 				setIcon(chev, open ? "chevron-down" : "chevron-right");
 				row.setAttr("role", "button");
+				row.setAttr("tabindex", "0");
 				row.setAttr("aria-expanded", String(open));
-				row.onclick = () => {
-					if (this.expandedGroups.has(groupKey)) this.expandedGroups.delete(groupKey);
-					else this.expandedGroups.add(groupKey);
-					void this.renderProcesses();
-				};
+				row.setAttr("data-act", "group");
+				row.setAttr("data-id", groupKey);
+				row.setAttr("data-focus", `group:${groupKey}`);
 			} else {
-				const dot = labelEl.createSpan({ cls: `dash-ps-dot dash-ps-dot-${p.status}${isDup ? "-dup" : ""}` });
-				dot.textContent = "•";
+				// Green running, grey stopped, red for a duplicate.
+				labelEl.createSpan({ cls: `dash-ps-dot dash-ps-dot-${p.status}${isDup ? "-dup" : ""}`, attr: { "aria-hidden": "true" } });
 			}
-			labelEl.createEl("span", { text: p.label });
-			// A group's count is membership, not duplication: only real dup-prone rows get the red badge.
-			if (!isGroup && p.instance_count && p.instance_count > 1 && !isDup) {
-				labelEl.createEl("span", {
-					text: `×${p.instance_count}`,
-					cls: "dash-ps-instance-count",
-				});
+			const nameEl = labelEl.createSpan({ cls: "dash-ps-name", text: name });
+			if (name.length > LONG_NAME) nameEl.setAttr("aria-label", name);
+			// A group's count is membership, not duplication: only a doubled process gets the red count.
+			if (!isGroup && !isDup && (p.instance_count ?? 1) > 1) {
+				labelEl.createSpan({ cls: "dash-ps-instance-count", text: `×${p.instance_count}`, attr: { "aria-label": `${p.instance_count} running` } });
 			}
+			if (note) labelEl.createSpan({ cls: "dash-ps-note", text: note });
 
-			row.createEl("span", { text: p.pid != null ? String(p.pid) : "—", cls: "dash-ps-pid" });
+			numbers(row, p.pid, p.ram_mb, p.port, p.port_listening, p.uptime_seconds);
 
-			const ramText = p.ram_mb != null ? `${Math.round(p.ram_mb)} MB` : "—";
-			row.createEl("span", {
-				text: ramText,
-				cls: `dash-ps-ram ${p.ram_mb != null ? this.ramSeverity(p.ram_mb, 300, 1000) : ""}`,
-			});
-
-			const portEl = row.createDiv({ cls: "dash-ps-port" });
-			if (p.port == null) {
-				portEl.createEl("span", { text: "—" });
-			} else {
-				portEl.createEl("span", { text: String(p.port) });
-				const listenCls = p.port_listening ? "dash-ps-port-up" : "dash-ps-port-down";
-				const indicator = portEl.createSpan({ cls: `dash-ps-port-indicator ${listenCls}` });
-				indicator.textContent = p.port_listening ? "●" : "○";
-			}
-
-			row.createEl("span", {
-				text: this.formatUptime(p.uptime_seconds),
-				cls: "dash-ps-uptime",
-			});
-			// Launch / Restart get their own line under the row (SYS-544): inside the
-			// uptime cell they crowded the numbers and misaligned the column.
+			// Start and Restart sit in the row's last column; a narrow pane puts them under the name.
 			const canLaunch = p.status === "stopped" && !!p.launch?.length;
 			const canRestart = p.status === "running" && !!p.restart?.length;
 			if (canLaunch || canRestart) {
-				const actions = row.createDiv({ cls: "dash-ps-row-actions" });
-				if (canLaunch) {
-					const btn = actions.createEl("button", { text: "Launch", cls: "dash-ps-launch" });
-					btn.title = `python ${p.launch!.join(" ")}`;
-					btn.onclick = (ev) => { ev.stopPropagation(); this.launchProcess(p); };
-				}
-				if (canRestart) {
-					const btn = actions.createEl("button", { text: "Restart", cls: "dash-ps-launch" });
-					btn.title = `python ${p.restart!.join(" ")}`;
-					btn.onclick = (ev) => { ev.stopPropagation(); this.launchProcess({ ...p, launch: p.restart }); };
-				}
+				const act = canLaunch ? "launch" : "restart";
+				const argv = (canLaunch ? p.launch : p.restart) ?? [];
+				row.createDiv({ cls: "dash-ps-actions" }).createEl("button", { cls: "dash-ps-btn", text: canLaunch ? "Start" : "Restart",
+					attr: { type: "button", "data-act": act, "data-id": p.label, "data-focus": `${act}:${p.label}`,
+						"aria-label": `${canLaunch ? "Start" : "Restart"} ${name}: python ${argv.join(" ")}` } });
 			}
 
-			if (open) {
-				for (const c of kids) {
-					const crow = table.createDiv({ cls: "dash-ps-row dash-ps-running dash-ps-child" });
-					const cl = crow.createDiv({ cls: "dash-ps-label" });
-					cl.createEl("span", { text: c.script });
-					cl.title = c.script;
-					crow.createEl("span", { text: String(c.pid), cls: "dash-ps-pid" });
-					crow.createEl("span", {
-						text: c.ram_mb != null ? `${Math.round(c.ram_mb)} MB` : "—",
-						cls: `dash-ps-ram ${c.ram_mb != null ? this.ramSeverity(c.ram_mb, 300, 1000) : ""}`,
-					});
-					// The port column carries the owning session: children never listen.
-					crow.createEl("span", { text: c.session || "—", cls: "dash-ps-session" });
-					crow.createEl("span", { text: this.formatUptime(c.uptime_seconds), cls: "dash-ps-uptime" });
-				}
+			if (!open) continue;
+			for (const c of kids) {
+				const crow = table.createDiv({ cls: "dash-ps-row dash-ps-child", attr: { "data-key": `c:${groupKey}:${c.pid}` } });
+				const cl = crow.createDiv({ cls: "dash-ps-label" });
+				cl.createSpan({ cls: "dash-ps-name", text: c.script, attr: { "aria-label": c.script } });
+				// The session that started it, when one did.
+				if (c.session) cl.createSpan({ cls: "dash-ps-note", text: `Session ${c.session.replace(/^s/, "")}` });
+				numbers(crow, c.pid, c.ram_mb, null, null, c.uptime_seconds);
 			}
 		}
 	}
 
-	/** Run a stopped row's launcher (collector-declared, idempotent). Detached so a
-	 *  slow --ensure (Tailscale wake-up) never blocks the renderer; the 3s refresh
-	 *  flips the row to running once the port answers. */
-	private launchProcess(p: ProcessEntry): void {
-		const argv = p.launch || [];
-		if (!argv.length) return;
+	/** Run a launcher: a row's own (collector-declared, idempotent) or the process monitor's.
+	 *  Detached so a slow start never blocks the renderer; the next refresh shows the result.
+	 *  argv[0] is relative to the work folder, or `{plugin}/...` for a script that ships
+	 *  inside this plugin (the phone server's launcher). VAULT_PATH rides along for either. */
+	private launch(name: string, argv: string[] | null | undefined): void {
+		if (!argv?.length) return;
 		const host = this.plugin.remoteHost();
-		const py = host.pythonCmd;
-		// argv[0] is relative to the Claude dir, or `{plugin}/...` for a script that ships inside
-		// this plugin (the phone server's launcher, s948). VAULT_PATH rides along for either.
 		const script = argv[0].startsWith("{plugin}/") ? `${host.pluginDir}/${argv[0].slice(9)}` : `${host.claudeDir}/${argv[0]}`;
 		try {
-			const child = spawn(py, [script, ...argv.slice(1)],
+			const child = spawn(host.pythonCmd, [script, ...argv.slice(1)],
 				{ cwd: host.claudeDir, detached: true, stdio: "ignore", windowsHide: true,
 				  env: { ...process.env, VAULT_PATH: host.vaultPath } });
 			child.unref();
-			new Notice(`launching ${p.label}`);
-		} catch (e: any) {
-			new Notice(`${p.label} launch failed: ${String(e?.message || e).slice(0, 160)}`);
+			new Notice(`Starting ${name}`);
+		} catch (e) {
+			// The whole error goes to the console; the notice carries its first line and stays longer.
+			console.error(`vault-dashboard: could not start ${name}`, e);
+			const why = String(e instanceof Error ? e.message : e).split("\n")[0].slice(0, 120);
+			new Notice(`Could not start ${name}: ${why}`, 8000);
 		}
 	}
 
 	// ── Sessions (lives in this view, beside the process table) ───
-	// Absorbed from workspace-shell's right-sidebar Sessions panel, which is
-	// retired: sessions and processes belong in one tab. The state dot is
-	// informational (attached / live / detached); every open row offers
-	// resume + uuid, nothing else (operator directive, session 914 — reverses
-	// the earlier "never offer resume for a live session" gating). The
-	// two-writer guard lives where it is authoritative: workspace-shell's pane
+	// Every session the registry holds open, with where it is: open in a seat
+	// in this Obsidian, open somewhere else (its transcript is still being
+	// written), or not open. Every row offers Resume and Copy id, nothing else.
+	// The two-writer guard lives where it is authoritative: workspace-shell's pane
 	// controller re-checks the transcript at spawn time and refuses to resume
-	// a session whose JSONL is still advancing. Gating it here too only hid the
-	// button from a wedged-but-attached seat, the one case that needs it most.
-	// /close-stamped sessions are history and are deliberately not listed.
+	// a session whose transcript is still advancing. Gating it here too only hid the
+	// button from a wedged seat, the one case that needs it most.
+	// Closed sessions are history and are deliberately not listed.
 
 	private async renderSessions(): Promise<void> {
 		if (!this.sessEl || !this.sessEl.isConnected) return;
@@ -700,9 +842,13 @@ class ProcessStatusView extends ItemView {
 		} catch (_) {
 			// Registry missing or unreadable
 		}
-		const el = this.sessEl;
-		el.empty();
+		const el = this.sessEl.ownerDocument.createElement("div");
+		this.buildSessions(el, registry);
+		this.commit(this.sessEl, el);
+	}
 
+	private buildSessions(el: HTMLElement, registry: SessionRegistry | null): void {
+		this.sessRows = [];
 		const header = el.createDiv({ cls: "dash-ps-header" });
 		const left = header.createDiv({ cls: "dash-ps-header-left" });
 		const titleIcon = left.createSpan({ cls: "dash-ps-title-icon" });
@@ -710,95 +856,89 @@ class ProcessStatusView extends ItemView {
 		left.createEl("h2", { text: "Sessions" });
 
 		if (!registry || !registry.sessions) {
-			el.createEl("p", { text: "Session registry not found.", cls: "dash-empty" });
+			this.notice(el, "The session list could not be read", "alert");
 			return;
 		}
 
 		const attached = this.attachedUuids();
-		const rows: SessionRow[] = [];
+		const rows: SessionRow[] = this.sessRows;
 		for (const [num, s] of Object.entries(registry.sessions)) {
 			if ((s.status ?? "active") !== "active") continue;
 			const leaf = s.uuid ? attached.get(s.uuid) : undefined;
-			const freshness = this.jsonlFreshness(s.jsonl);
-			const state: SessionState = leaf ? "attached" : freshness === "live" ? "live" : "detached";
+			const idleMs = this.transcriptIdleMs(s.jsonl);
+			// A transcript written in the last 2 minutes has a live writer.
+			const state: SessionState = leaf ? "attached" : idleMs !== null && idleMs < LIVE_WITHIN_MS ? "live" : "detached";
 			rows.push({
 				num, uuid: s.uuid, state, leaf,
 				focus: (s.focus ?? "").trim(),
 				zone: (s.write_zone ?? "").trim(),
 				date: s.date ?? "",
-				resumable: freshness !== "gone",
+				idleMs,
+				resumable: idleMs !== null,
 			});
 		}
 		const rank: Record<SessionState, number> = { attached: 0, live: 1, detached: 2 };
 		rows.sort((a, b) => rank[a.state] - rank[b.state] || Number(b.num) - Number(a.num));
 
-		const tally = (st: SessionState) => rows.filter(r => r.state === st).length;
-		header.createEl("span", {
-			text: `${tally("attached")} attached · ${tally("live")} live · ${tally("detached")} detached`,
-			cls: "dash-ps-total dash-sess-summary",
-		});
-
 		if (rows.length === 0) {
-			el.createEl("p", { text: "No open sessions.", cls: "dash-empty" });
+			this.notice(el, "No open sessions", "quiet");
 			return;
 		}
 
+		// The count line doubles as the key to the dots: each count carries its dot.
+		const summary = header.createDiv({ cls: "dash-ps-total dash-sess-summary" });
+		for (const st of ["attached", "live", "detached"] as const) {
+			const item = summary.createSpan({ cls: "dash-sess-key", attr: { "aria-label": SESSION_STATE_TIP[st] } });
+			item.createSpan({ cls: `dash-ps-dot dash-sess-dot-${st}`, attr: { "aria-hidden": "true" } });
+			item.createSpan({ text: `${rows.filter(r => r.state === st).length} ${SESSION_STATE[st]}` });
+		}
+
 		const table = el.createDiv({ cls: "dash-ps-table dash-sess-table" });
-		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head" });
-		head.createEl("span", { text: "session" });
-		head.createEl("span", { text: "focus" });
-		head.createEl("span", { text: "write zone" });
-		head.createEl("span", { text: "date" });
-		head.createEl("span", { text: "" });
+		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head", attr: { "data-key": "head" } });
+		head.createSpan({ text: "Session" });
+		head.createSpan({ text: "Focus" });
+		head.createSpan({ text: "Writes to", cls: "dash-sess-zone" });
+		head.createSpan({ text: "Idle", cls: "dash-sess-idle dash-ps-num" });
+		head.createSpan({ text: "Date", cls: "dash-sess-date dash-ps-num" });
+		head.createSpan({ cls: "dash-ps-actions" });
 
 		for (const r of rows) {
-			const row = table.createDiv({ cls: `dash-ps-row dash-ps-running dash-sess-row-${r.state}` });
+			const row = table.createDiv({ cls: "dash-ps-row", attr: { "data-key": `s:${r.num}` } });
+			// Green open here, yellow open elsewhere, grey not open. The session id is the name's tooltip.
 			const labelEl = row.createDiv({ cls: "dash-ps-label" });
-			const dot = labelEl.createSpan({ cls: `dash-ps-dot dash-sess-dot-${r.state}` });
-			dot.textContent = "•";
-			dot.title = r.state === "attached"
-				? "Open in a seat in this Obsidian"
-				: r.state === "live"
-					? "Transcript advancing under another writer — the seat refuses a resume until it goes idle"
-					: "Registry-open, transcript idle";
-			const nameEl = labelEl.createEl("span", { text: `s${r.num}` });
-			nameEl.title = r.uuid || "no uuid on this registry row";
+			labelEl.createSpan({ cls: `dash-ps-dot dash-sess-dot-${r.state}`, attr: { "aria-label": SESSION_STATE_TIP[r.state] } });
+			labelEl.createSpan({ cls: "dash-ps-name", text: `s${r.num}`, attr: { "aria-label": r.uuid || "This session has no id" } });
 
-			const isIdle = !r.focus || r.focus === "TBD (awaiting user task)";
-			row.createEl("span", {
-				text: isIdle ? "—" : r.focus,
-				cls: `dash-sess-focus${isIdle ? " dash-sess-idle" : ""}`,
-			});
-			row.createEl("span", { text: r.zone || "—", cls: "dash-sess-zone" });
-			row.createEl("span", { text: r.date || "—", cls: "dash-ps-uptime" });
+			// Focus and zone cut off with an ellipsis; the whole text is the cell's tooltip.
+			const hasTask = !!r.focus && r.focus !== "TBD (awaiting user task)";
+			const focusEl = row.createSpan({ cls: hasTask ? "dash-sess-focus" : "dash-sess-focus is-empty", text: hasTask ? r.focus : "No task yet" });
+			if (hasTask) focusEl.setAttr("aria-label", r.focus);
+			const zoneEl = row.createSpan({ cls: "dash-sess-zone", text: r.zone });
+			if (r.zone) zoneEl.setAttr("aria-label", r.zone);
+			// Time since the transcript was last written, then the date the session opened.
+			const idle = r.idleMs === null ? "" : r.idleMs < LIVE_WITHIN_MS ? "now" : idleText(r.idleMs / 1000);
+			row.createSpan({ cls: "dash-sess-idle dash-ps-num", text: idle });
+			row.createSpan({ cls: "dash-sess-date dash-ps-num", text: r.date });
 
-			const actions = row.createDiv({ cls: "dash-sess-actions" });
-			const btn = actions.createEl("button", { cls: "dash-sess-btn dash-sess-resume-btn", text: "resume" });
-			if (!r.uuid || !r.resumable) {
-				btn.disabled = true;
-				btn.title = r.uuid ? "Transcript not found — nothing to resume" : "No uuid on this registry row";
-			} else {
-				btn.title = r.state === "live"
-					? "Reopen in a seat. If the transcript is still advancing the seat refuses (two writers corrupt a session JSONL)."
-					: r.state === "attached"
-						? "Reopen in a new seat. If the old seat is wedged, close it (or taskkill its claude) so it can't come back as a second writer."
-						: "Reopen this session in a workspace-shell seat (claude --resume)";
-				btn.addEventListener("click", () => this.resumeInSeat(r.uuid, r.num));
-			}
-
-			const uuidBtn = actions.createEl("button", { cls: "dash-sess-btn", text: "uuid" });
-			uuidBtn.disabled = !r.uuid;
-			uuidBtn.title = r.uuid ? `Copy ${r.uuid}` : "No uuid on this registry row";
-			uuidBtn.addEventListener("click", (e) => {
-				e.stopPropagation();
-				this.copyText(r.uuid, `s${r.num} uuid`);
-			});
+			const actions = row.createDiv({ cls: "dash-ps-actions" });
+			const canResume = !!r.uuid && r.resumable;
+			const resumeTip = !r.uuid ? "This session has no id"
+				: !r.resumable ? "No transcript found, nothing to resume"
+				: r.state === "attached" ? "Open in a new seat. If the old seat is stuck, close it or end its process first, so it cannot come back as a second writer"
+				: r.state === "live" ? "Open in a seat. The seat refuses while the transcript is still being written: two writers corrupt it"
+				: "Open this session in a seat";
+			const btn = actions.createEl("button", { cls: "dash-ps-btn dash-sess-resume-btn", text: "Resume",
+				attr: { type: "button", "data-act": "resume", "data-id": r.num, "data-focus": `resume:${r.num}`, "aria-label": resumeTip } });
+			btn.disabled = !canResume;
+			const copyBtn = actions.createEl("button", { cls: "dash-ps-btn is-quiet", text: "Copy id",
+				attr: { type: "button", "data-act": "copy", "data-id": r.num, "data-focus": `copy:${r.num}`, "aria-label": r.uuid ? `Copy ${r.uuid}` : "This session has no id" } });
+			copyBtn.disabled = !r.uuid;
 		}
 	}
 
 	/** UUID → leaf for every terminal pane open in this Obsidian, pop-out
-	 *  windows included. This is what makes "attached" distinguishable from
-	 *  "live elsewhere" — both have a fresh transcript. */
+	 *  windows included. This is what tells "open here" from "open elsewhere":
+	 *  both have a fresh transcript. */
 	private attachedUuids(): Map<string, WorkspaceLeaf> {
 		const map = new Map<string, WorkspaceLeaf>();
 		for (const leaf of this.app.workspace.getLeavesOfType(WS_SHELL_VIEW_TYPE)) {
@@ -811,47 +951,32 @@ class ProcessStatusView extends ItemView {
 	private copyText(text: string, what: string): void {
 		if (!text) return;
 		const done = () => new Notice(`Copied ${what}`, 1800);
-		const fail = () => new Notice("Copy failed", 1800);
+		const fail = () => new Notice("Could not copy: the clipboard is not available");
 		if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done, fail);
 		else fail();
 	}
 
-	/** Classify a session's JSONL freshness. <2 min mtime = a live writer owns
-	 *  it (two writers on one JSONL corrupt the transcript). UX-level gating
-	 *  only — workspace-shell's pane controller re-checks at spawn time and is
-	 *  the authoritative guard. */
-	private jsonlFreshness(jsonl?: string): "live" | "stale" | "gone" {
-		if (!jsonl) return "gone";
+	/** Milliseconds since a session's transcript was last written; null when the file is
+	 *  gone. Under 2 minutes means a live writer owns it (two writers on one transcript
+	 *  corrupt it). This only labels the row: workspace-shell's pane controller re-checks
+	 *  at spawn time and is the authoritative guard. */
+	private transcriptIdleMs(jsonl?: string): number | null {
+		if (!jsonl) return null;
 		try {
 			const fs = require("fs") as typeof import("fs");
-			const mtime = fs.statSync(jsonl).mtimeMs;
-			return Date.now() - mtime < 2 * 60 * 1000 ? "live" : "stale";
+			return Math.max(0, Date.now() - fs.statSync(jsonl).mtimeMs);
 		} catch {
-			return "gone";
+			return null;
 		}
 	}
 
 	private resumeInSeat(uuid: string, num: string): void {
 		const ws = (this.app as any).plugins?.getPlugin?.("workspace-shell");
 		if (!ws?.openResumedSeat) {
-			new Notice("Workspace Shell plugin is not enabled — can't open a seat.");
+			new Notice("Could not open a seat: turn on the Workspace Shell plugin in Settings, Community plugins", 8000);
 			return;
 		}
 		void ws.openResumedSeat(uuid);
-		new Notice(`Resuming session ${num} in a seat`, 2000);
-	}
-
-	private ramSeverity(mb: number, warn: number, high: number): string {
-		if (mb >= high) return "dash-ps-ram-high";
-		if (mb >= warn) return "dash-ps-ram-warn";
-		return "dash-ps-ram-ok";
-	}
-
-	private formatUptime(seconds: number | null): string {
-		if (seconds == null) return "—";
-		if (seconds < 60) return `${Math.round(seconds)}s`;
-		if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
-		if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
-		return `${(seconds / 86400).toFixed(1)}d`;
+		new Notice(`Opening session ${num} in a seat`, 2000);
 	}
 }
