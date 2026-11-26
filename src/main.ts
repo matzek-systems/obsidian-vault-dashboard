@@ -481,10 +481,9 @@ class DashboardSettingTab extends PluginSettingTab {
 
 /** One name for the view: its tab, its panel title, its command and the README. */
 const VIEW_NAME = "Processes";
-/** A dot beside a memory number at or over these. Set above a normal day's load, so a
- *  dot means "look at this one" and not "this is running". */
-const HIGH_ROW_MB = 1500;
-const HIGH_TOTAL_MB = 4000;
+/** Memory limits, in MB: at the first a number turns yellow, at the second red. */
+const ROW_MB_WARN = 300, ROW_MB_HIGH = 1000;
+const TOTAL_MB_WARN = 800, TOTAL_MB_HIGH = 2000;
 /** The monitor writes every few seconds; older than this and the numbers are not live. */
 const STALE_AFTER_S = 15;
 const LIVE_WITHIN_MS = 2 * 60 * 1000;
@@ -494,14 +493,32 @@ const LONG_NAME = 28;
  *  nothing when a monitor already runs. */
 const COLLECTOR_LAUNCH = ["tools/process-status-collector.py", "--daemon"];
 const GROUP_NAMES: Record<string, string> = { "mcp servers": "MCP servers", "other python": "Other Python", "session scripts": "Session scripts" };
-const SESSION_STATE: Record<SessionState, string> = { attached: "Open here", live: "Open elsewhere", detached: "Not open" };
-const SESSION_DOT: Record<SessionState, string> = { attached: "is-on", live: "is-on is-ring", detached: "is-off" };
+/** The three places a session can be, in the words the count line and the dot's tooltip use. */
+const SESSION_STATE: Record<SessionState, string> = { attached: "open here", live: "open elsewhere", detached: "not open" };
+const SESSION_STATE_TIP: Record<SessionState, string> = {
+	attached: "Open in a seat in this Obsidian",
+	live: "Open elsewhere: its transcript is still being written, so a seat refuses to resume it until it goes idle",
+	detached: "Not open: the session is still on the list and its transcript is idle",
+};
 
 const megabytes = (mb: number): string => `${Math.round(mb).toLocaleString("en-US")} MB`;
 
-/** A length of time in one short form, used for uptime and idle time: 45s, 12m, 9h, 5d. */
-function shortSpan(seconds: number): string {
+function ramSeverity(mb: number, warn: number, high: number): string {
+	if (mb >= high) return "dash-ps-ram-high";
+	if (mb >= warn) return "dash-ps-ram-warn";
+	return "dash-ps-ram-ok";
+}
+
+/** How long a process has run: 45s, 12m, 5.7h, 4.8d. */
+function uptimeText(seconds: number): string {
 	if (seconds < 60) return `${Math.round(seconds)}s`;
+	if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
+	if (seconds < 86400) return `${(seconds / 3600).toFixed(1)}h`;
+	return `${(seconds / 86400).toFixed(1)}d`;
+}
+
+/** How long a session has sat idle, in whole units: 12m, 9h, 5d. */
+function idleText(seconds: number): string {
 	if (seconds < 3600) return `${Math.round(seconds / 60)}m`;
 	if (seconds < 48 * 3600) return `${Math.round(seconds / 3600)}h`;
 	return `${Math.round(seconds / 86400)}d`;
@@ -523,10 +540,7 @@ const keyOf = (n: Node): string | null => n.nodeType === 1 ? (n as Element).getA
  *  list keeps its node even when rows are added or removed around it. Nodes carry no
  *  listeners of their own: clicks and keys are handled once, on the panel. */
 function patchInto(live: Element, next: Element): void {
-	// A fold the reader opened stays open: `open` on <details> belongs to the reader.
-	for (const a of Array.from(live.attributes)) {
-		if (!next.hasAttribute(a.name) && !(a.name === "open" && live.nodeName === "DETAILS")) live.removeAttribute(a.name);
-	}
+	for (const a of Array.from(live.attributes)) if (!next.hasAttribute(a.name)) live.removeAttribute(a.name);
 	for (const a of Array.from(next.attributes)) if (live.getAttribute(a.name) !== a.value) live.setAttribute(a.name, a.value);
 	const was = Array.from(live.childNodes), now = Array.from(next.childNodes);
 	if (now.length > 0 && was.length > 0 && now.every(n => keyOf(n) !== null) && was.every(n => keyOf(n) !== null)) {
@@ -643,14 +657,15 @@ class ProcessStatusView extends ItemView {
 		}
 	}
 
-	/** A status line or an empty state: an optional red dot, the words, an optional button. */
-	private notice(parent: HTMLElement, text: string, opts: { alert?: boolean; quiet?: boolean; button?: { text: string; act: string; label: string } } = {}): void {
-		const line = parent.createDiv({ cls: opts.quiet ? "dash-ps-notice is-quiet" : "dash-ps-notice" });
-		line.createSpan({ cls: `dash-ps-dot ${opts.alert ? "is-alert" : "is-none"}`, attr: { "aria-hidden": "true" } });
+	/** A status line or an empty state: a dot, the words, an optional button. "alert" is a red
+	 *  dot; "stale" is a red dot and red words; "quiet" is muted words and no dot. */
+	private notice(parent: HTMLElement, text: string, tone: "alert" | "stale" | "quiet", button?: { text: string; act: string; label: string }): void {
+		const line = parent.createDiv({ cls: `dash-ps-notice is-${tone}` });
+		line.createSpan({ cls: tone === "quiet" ? "dash-ps-dot dash-ps-dot-none" : "dash-ps-dot dash-ps-dot-alert", attr: { "aria-hidden": "true" } });
 		line.createSpan({ cls: "dash-ps-notice-text", text });
-		if (opts.button) {
-			line.createEl("button", { cls: "dash-ps-btn", text: opts.button.text,
-				attr: { type: "button", "data-act": opts.button.act, "data-focus": opts.button.act, "aria-label": opts.button.label } });
+		if (button) {
+			line.createEl("button", { cls: "dash-ps-btn", text: button.text,
+				attr: { type: "button", "data-act": button.act, "data-focus": button.act, "aria-label": button.label } });
 		}
 	}
 
@@ -676,32 +691,28 @@ class ProcessStatusView extends ItemView {
 		setIcon(titleIcon, "activity");
 		left.createEl("h2", { text: VIEW_NAME });
 
+		// The command the button runs is its tooltip, for the day it has to be typed by hand.
+		const command = `python ${COLLECTOR_LAUNCH.join(" ")}`;
 		if (!payload) {
-			this.notice(el, "The process monitor is not running", { alert: true,
-				button: { text: "Start", act: "collector", label: "Start the process monitor" } });
+			this.notice(el, "The process monitor is not running", "alert",
+				{ text: "Start", act: "collector", label: `Start the process monitor: ${command}` });
 			return;
 		}
 
-		const restart = { text: "Restart", act: "collector", label: "Restart the process monitor" };
+		const restart = { text: "Restart", act: "collector", label: `Restart the process monitor: ${command}` };
 		if (payload.error) {
-			this.notice(el, "The process monitor could not read the process list", { alert: true, button: restart });
-			const more = el.createEl("details", { cls: "dash-ps-details" });
-			more.createEl("summary", { text: "Details" });
-			more.createDiv({ cls: "dash-ps-details-text", text: payload.error });
+			this.notice(el, "The process monitor could not read the process list", "alert", restart);
+			el.createDiv({ cls: "dash-ps-raw", text: payload.error });
 			return;
 		}
 
+		// The total takes the same yellow and red as a row, at its own limits.
 		const total = payload.total_ram_mb ?? 0;
-		const totalEl = header.createSpan({ cls: "dash-ps-total" });
-		if (total >= HIGH_TOTAL_MB) {
-			totalEl.createSpan({ cls: "dash-ps-mark", attr: { "aria-hidden": "true" } });
-			totalEl.setAttr("aria-label", `Total ${megabytes(total)}. High memory use`);
-		}
-		totalEl.createSpan({ text: `Total ${megabytes(total)}` });
+		header.createSpan({ text: `Total ${megabytes(total)}`, cls: `dash-ps-total ${ramSeverity(total, TOTAL_MB_WARN, TOTAL_MB_HIGH)}` });
 
-		// The numbers below are old: say how old, and offer the fix.
+		// The numbers below are old: say how old, in red, and offer the fix.
 		const age = Date.now() / 1000 - payload.collected_at;
-		if (age > STALE_AFTER_S) this.notice(el, `Last update ${ago(age)}`, { alert: true, button: restart });
+		if (age > STALE_AFTER_S) this.notice(el, `Last update ${ago(age)}`, "stale", restart);
 
 		const table = el.createDiv({ cls: "dash-ps-table" });
 		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head", attr: { "data-key": "head" } });
@@ -711,21 +722,17 @@ class ProcessStatusView extends ItemView {
 		head.createSpan({ text: "Port", cls: "dash-ps-port dash-ps-num" });
 		head.createSpan({ text: "Uptime", cls: "dash-ps-num" });
 
-		// One process over the limit gets a dot beside its number. The number itself stays plain.
-		const ramCell = (row: HTMLElement, mb: number | null, flag: boolean) => {
-			const cell = row.createSpan({ cls: "dash-ps-ram" });
-			if (mb == null) return;
-			if (flag) {
-				cell.createSpan({ cls: "dash-ps-mark", attr: { "aria-hidden": "true" } });
-				cell.setAttr("aria-label", `${megabytes(mb)}. High memory use`);
-			}
-			cell.createSpan({ text: megabytes(mb) });
-		};
-		const numbers = (row: HTMLElement, pid: number | null, mb: number | null, flag: boolean, port: number | null, uptime: number | null) => {
+		const numbers = (row: HTMLElement, pid: number | null, mb: number | null, port: number | null, listening: boolean | null, uptime: number | null) => {
 			row.createSpan({ text: pid != null ? String(pid) : "", cls: "dash-ps-pid dash-ps-num" });
-			ramCell(row, mb, flag);
-			row.createSpan({ text: port != null ? String(port) : "", cls: "dash-ps-port dash-ps-num" });
-			row.createSpan({ text: uptime != null ? shortSpan(uptime) : "", cls: "dash-ps-uptime dash-ps-num" });
+			row.createSpan({ text: mb != null ? megabytes(mb) : "", cls: mb != null ? `dash-ps-ram ${ramSeverity(mb, ROW_MB_WARN, ROW_MB_HIGH)}` : "dash-ps-ram" });
+			// A port that answers has a green dot beside it; one that does not, a red ring.
+			const portEl = row.createSpan({ cls: "dash-ps-port dash-ps-num" });
+			if (port != null) {
+				portEl.createSpan({ text: String(port) });
+				portEl.createSpan({ cls: `dash-ps-port-indicator ${listening ? "dash-ps-port-up" : "dash-ps-port-down"}`,
+					attr: { "aria-label": listening ? "Answering" : "Not answering" } });
+			}
+			row.createSpan({ text: uptime != null ? uptimeText(uptime) : "", cls: "dash-ps-uptime dash-ps-num" });
 		};
 
 		const seen = new Set<string>();
@@ -737,12 +744,11 @@ class ProcessStatusView extends ItemView {
 			const open = isGroup && this.expandedGroups.has(groupKey);
 			const name = isGroup ? GROUP_NAMES[groupKey] ?? groupKey : p.label.replace(/\s*\(dup\)/, "");
 			const portDown = p.status === "running" && p.port != null && p.port_listening === false;
-			// The word beside the name says what the dot means. One word, the most pressing one.
+			// A word beside the name says what the color means.
 			const note = isGroup ? `${kids.length} ${kids.length === 1 ? "process" : "processes"}`
 				: p.status === "stopped" ? "Stopped"
 				: isDup ? "Duplicate"
-				: portDown ? "Port not answering"
-				: (p.instance_count ?? 1) > 1 ? `${p.instance_count} running` : "";
+				: portDown ? "Port not answering" : "";
 			let key = `p:${groupKey}`;
 			while (seen.has(key)) key += "+";
 			seen.add(key);
@@ -759,23 +765,28 @@ class ProcessStatusView extends ItemView {
 				row.setAttr("data-id", groupKey);
 				row.setAttr("data-focus", `group:${groupKey}`);
 			} else {
-				const state = p.status === "stopped" ? "is-off" : isDup || portDown ? "is-alert" : "is-on";
-				labelEl.createSpan({ cls: `dash-ps-dot ${state}`, attr: { "aria-hidden": "true" } });
+				// Green running, grey stopped, red for a duplicate.
+				labelEl.createSpan({ cls: `dash-ps-dot dash-ps-dot-${p.status}${isDup ? "-dup" : ""}`, attr: { "aria-hidden": "true" } });
 			}
 			const nameEl = labelEl.createSpan({ cls: "dash-ps-name", text: name });
 			if (name.length > LONG_NAME) nameEl.setAttr("aria-label", name);
+			// A group's count is membership, not duplication: only a doubled process gets the red count.
+			if (!isGroup && !isDup && (p.instance_count ?? 1) > 1) {
+				labelEl.createSpan({ cls: "dash-ps-instance-count", text: `×${p.instance_count}`, attr: { "aria-label": `${p.instance_count} running` } });
+			}
 			if (note) labelEl.createSpan({ cls: "dash-ps-note", text: note });
 
-			const heavyKid = kids.some(c => (c.ram_mb ?? 0) >= HIGH_ROW_MB);
-			numbers(row, p.pid, p.ram_mb, isGroup ? heavyKid : (p.ram_mb ?? 0) >= HIGH_ROW_MB, p.port, p.uptime_seconds);
+			numbers(row, p.pid, p.ram_mb, p.port, p.port_listening, p.uptime_seconds);
 
 			// Start and Restart sit in the row's last column; a narrow pane puts them under the name.
 			const canLaunch = p.status === "stopped" && !!p.launch?.length;
 			const canRestart = p.status === "running" && !!p.restart?.length;
 			if (canLaunch || canRestart) {
 				const act = canLaunch ? "launch" : "restart";
+				const argv = (canLaunch ? p.launch : p.restart) ?? [];
 				row.createDiv({ cls: "dash-ps-actions" }).createEl("button", { cls: "dash-ps-btn", text: canLaunch ? "Start" : "Restart",
-					attr: { type: "button", "data-act": act, "data-id": p.label, "data-focus": `${act}:${p.label}`, "aria-label": `${canLaunch ? "Start" : "Restart"} ${name}` } });
+					attr: { type: "button", "data-act": act, "data-id": p.label, "data-focus": `${act}:${p.label}`,
+						"aria-label": `${canLaunch ? "Start" : "Restart"} ${name}: python ${argv.join(" ")}` } });
 			}
 
 			if (!open) continue;
@@ -785,7 +796,7 @@ class ProcessStatusView extends ItemView {
 				cl.createSpan({ cls: "dash-ps-name", text: c.script, attr: { "aria-label": c.script } });
 				// The session that started it, when one did.
 				if (c.session) cl.createSpan({ cls: "dash-ps-note", text: `Session ${c.session.replace(/^s/, "")}` });
-				numbers(crow, c.pid, c.ram_mb, (c.ram_mb ?? 0) >= HIGH_ROW_MB, null, c.uptime_seconds);
+				numbers(crow, c.pid, c.ram_mb, null, null, c.uptime_seconds);
 			}
 		}
 	}
@@ -845,7 +856,7 @@ class ProcessStatusView extends ItemView {
 		left.createEl("h2", { text: "Sessions" });
 
 		if (!registry || !registry.sessions) {
-			this.notice(el, "The session list could not be read", { alert: true });
+			this.notice(el, "The session list could not be read", "alert");
 			return;
 		}
 
@@ -870,31 +881,33 @@ class ProcessStatusView extends ItemView {
 		rows.sort((a, b) => rank[a.state] - rank[b.state] || Number(b.num) - Number(a.num));
 
 		if (rows.length === 0) {
-			this.notice(el, "No open sessions", { quiet: true });
+			this.notice(el, "No open sessions", "quiet");
 			return;
 		}
 
-		const tally = (st: SessionState) => rows.filter(r => r.state === st).length;
-		header.createSpan({
-			text: `${tally("attached")} open here · ${tally("live")} open elsewhere · ${tally("detached")} not open`,
-			cls: "dash-ps-total dash-sess-summary",
-		});
+		// The count line doubles as the key to the dots: each count carries its dot.
+		const summary = header.createDiv({ cls: "dash-ps-total dash-sess-summary" });
+		for (const st of ["attached", "live", "detached"] as const) {
+			const item = summary.createSpan({ cls: "dash-sess-key", attr: { "aria-label": SESSION_STATE_TIP[st] } });
+			item.createSpan({ cls: `dash-ps-dot dash-sess-dot-${st}`, attr: { "aria-hidden": "true" } });
+			item.createSpan({ text: `${rows.filter(r => r.state === st).length} ${SESSION_STATE[st]}` });
+		}
 
 		const table = el.createDiv({ cls: "dash-ps-table dash-sess-table" });
 		const head = table.createDiv({ cls: "dash-ps-row dash-ps-head", attr: { "data-key": "head" } });
 		head.createSpan({ text: "Session" });
-		head.createSpan({ text: "State", cls: "dash-sess-state" });
 		head.createSpan({ text: "Focus" });
 		head.createSpan({ text: "Writes to", cls: "dash-sess-zone" });
-		head.createSpan({ text: "Idle", cls: "dash-ps-num" });
+		head.createSpan({ text: "Idle", cls: "dash-sess-idle dash-ps-num" });
+		head.createSpan({ text: "Date", cls: "dash-sess-date dash-ps-num" });
 		head.createSpan({ cls: "dash-ps-actions" });
 
 		for (const r of rows) {
 			const row = table.createDiv({ cls: "dash-ps-row", attr: { "data-key": `s:${r.num}` } });
+			// Green open here, yellow open elsewhere, grey not open. The session id is the name's tooltip.
 			const labelEl = row.createDiv({ cls: "dash-ps-label" });
-			labelEl.createSpan({ cls: `dash-ps-dot ${SESSION_DOT[r.state]}`, attr: { "aria-hidden": "true" } });
-			labelEl.createSpan({ cls: "dash-ps-name", text: `s${r.num}` });
-			row.createSpan({ cls: "dash-sess-state", text: SESSION_STATE[r.state] });
+			labelEl.createSpan({ cls: `dash-ps-dot dash-sess-dot-${r.state}`, attr: { "aria-label": SESSION_STATE_TIP[r.state] } });
+			labelEl.createSpan({ cls: "dash-ps-name", text: `s${r.num}`, attr: { "aria-label": r.uuid || "This session has no id" } });
 
 			// Focus and zone cut off with an ellipsis; the whole text is the cell's tooltip.
 			const hasTask = !!r.focus && r.focus !== "TBD (awaiting user task)";
@@ -902,23 +915,23 @@ class ProcessStatusView extends ItemView {
 			if (hasTask) focusEl.setAttr("aria-label", r.focus);
 			const zoneEl = row.createSpan({ cls: "dash-sess-zone", text: r.zone });
 			if (r.zone) zoneEl.setAttr("aria-label", r.zone);
-			// Time since the transcript was last written. The date the session opened is the tooltip.
-			const idle = r.idleMs === null ? "" : r.idleMs < LIVE_WITHIN_MS ? "now" : shortSpan(r.idleMs / 1000);
-			const idleEl = row.createSpan({ cls: "dash-ps-num", text: idle });
-			if (r.date) idleEl.setAttr("aria-label", `Opened ${r.date}`);
+			// Time since the transcript was last written, then the date the session opened.
+			const idle = r.idleMs === null ? "" : r.idleMs < LIVE_WITHIN_MS ? "now" : idleText(r.idleMs / 1000);
+			row.createSpan({ cls: "dash-sess-idle dash-ps-num", text: idle });
+			row.createSpan({ cls: "dash-sess-date dash-ps-num", text: r.date });
 
 			const actions = row.createDiv({ cls: "dash-ps-actions" });
 			const canResume = !!r.uuid && r.resumable;
 			const resumeTip = !r.uuid ? "This session has no id"
-				: !r.resumable ? "No transcript to resume"
-				: r.state === "attached" ? "Open in a new seat. Close the old seat first"
-				: r.state === "live" ? "Open in a seat. It refuses while the session is still running elsewhere"
+				: !r.resumable ? "No transcript found, nothing to resume"
+				: r.state === "attached" ? "Open in a new seat. If the old seat is stuck, close it or end its process first, so it cannot come back as a second writer"
+				: r.state === "live" ? "Open in a seat. The seat refuses while the transcript is still being written: two writers corrupt it"
 				: "Open this session in a seat";
 			const btn = actions.createEl("button", { cls: "dash-ps-btn dash-sess-resume-btn", text: "Resume",
 				attr: { type: "button", "data-act": "resume", "data-id": r.num, "data-focus": `resume:${r.num}`, "aria-label": resumeTip } });
 			btn.disabled = !canResume;
 			const copyBtn = actions.createEl("button", { cls: "dash-ps-btn is-quiet", text: "Copy id",
-				attr: { type: "button", "data-act": "copy", "data-id": r.num, "data-focus": `copy:${r.num}`, "aria-label": r.uuid ? "Copy the session id" : "This session has no id" } });
+				attr: { type: "button", "data-act": "copy", "data-id": r.num, "data-focus": `copy:${r.num}`, "aria-label": r.uuid ? `Copy ${r.uuid}` : "This session has no id" } });
 			copyBtn.disabled = !r.uuid;
 		}
 	}
