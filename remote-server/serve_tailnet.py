@@ -67,22 +67,18 @@ def _jsonl_for(n) -> str | None:
 
 
 def _omp_view_for(n) -> str | None:
-    """An omp seat's transcript as the feed reads it. `_live_seats` skips omp rows (their schema is
-    not Claude Code's), which left every omp seat on the phone with no scrollback and no chat
-    (operator, session 1134). `omp_cc_view` keeps a Claude Code-shaped copy per omp session;
-    refresh it when the omp file is newer (about 0.2 s), so a 2.5 s poll sees new turns."""
+    """An omp seat's transcript as the feed reads it: its Claude Code-shaped copy
+    (`omp_cc_view.current_view`, refreshed when the omp file is newer or the view is an
+    older format; about 0.2 s), so a 2.5 s poll sees new turns (operator, session 1134;
+    SYS-580 turn-end markers, session 1160)."""
     try:
         import omp_cc_view
         from session_identity import is_omp_row
         reg = json.loads((vaultpath.CLAUDE_DIR / "System Operations" / "session-registry.json").read_text(encoding="utf-8"))
         row = (reg.get("sessions") or {}).get(str(int(n))) or {}
-        src = row.get("jsonl")
-        if not (is_omp_row(row) and src and os.path.exists(src)):
+        if not is_omp_row(row):
             return None
-        view = omp_cc_view.view_path(os.path.basename(src).rsplit("_", 1)[-1][:-6])
-        if not os.path.exists(view) or os.path.getmtime(src) > os.path.getmtime(view):
-            view = omp_cc_view.refresh(src) or view
-        return view if os.path.exists(view) else None
+        return omp_cc_view.current_view(row.get("jsonl"))
     except Exception:
         return None
 
@@ -916,7 +912,7 @@ class H(BaseHTTPRequestHandler):
             return
         if self.path == "/seats/new":                   # s948: a fresh Claude seat on the desk
             body = self._json_body()
-            ok, msg = seat_bridge.new_seat(str(body.get("profile") or "claude"), body.get("cwd") or None)
+            ok, msg = seat_bridge.new_seat(str(body.get("profile") or "") or None, body.get("cwd") or None)
             self._send(json.dumps({"ok": ok, "msg": ("done" if ok else msg)}).encode(), "application/json")
             return
         if self.path == "/upload":
