@@ -159,8 +159,10 @@ def _tool_name(name: str) -> str:
 
 
 def _ask(inp) -> list[dict]:
-    """AskUserQuestion input -> [{q, h, multi, o: [{l, d}]}], capped (s942: the phone renders
-    the choices as buttons; a tap becomes key presses into the pane)."""
+    """Question-tool input -> [{q, h, multi, r, o: [{l, d}]}], capped (s942: the phone renders
+    the choices as buttons; a tap becomes key presses into the pane). Reads both shapes:
+    Claude Code's AskUserQuestion (`multiSelect`) and omp's `ask` (`multi`, `recommended`,
+    the row the dialog's cursor starts on; SYS-580)."""
     out = []
     qs = inp.get("questions") if isinstance(inp, dict) else None
     for q in (qs or [])[:4]:
@@ -168,8 +170,10 @@ def _ask(inp) -> list[dict]:
             continue
         opts = [{"l": str(o.get("label") or "")[:80], "d": str(o.get("description") or "")[:200]}
                 for o in (q.get("options") or [])[:6] if isinstance(o, dict)]
+        rec = q.get("recommended")
         out.append({"q": str(q.get("question") or "")[:400], "h": str(q.get("header") or "")[:24],
-                    "multi": bool(q.get("multiSelect")), "o": opts})
+                    "multi": bool(q.get("multiSelect") or q.get("multi")),
+                    "r": rec if isinstance(rec, int) and 0 <= rec < len(opts) else 0, "o": opts})
     return out
 
 
@@ -223,8 +227,10 @@ def entries_from(o: dict) -> list[dict]:
                 out.append({"k": "seat", "t": txt, "h": md(txt), "ts": ts})
             elif b.get("type") == "tool_use":
                 e = {"k": "tool", "n": _tool_name(str(b.get("name") or "")), "a": _arg(b.get("input")), "ts": ts, "id": b.get("id")}
-                if b.get("name") == "AskUserQuestion":
+                if b.get("name") in ("AskUserQuestion", "ask"):          # `ask`: omp (SYS-580)
                     e["ask"] = _ask(b.get("input"))
+                    if b.get("name") == "ask":
+                        e["omp"] = True       # omp's dialog: arrow keys + Enter, not number keys
                 out.append(e)
             elif b.get("type") == "thinking" and str(b.get("thinking") or "").strip():
                 txt = str(b["thinking"]).strip()[:THINK_MAX]      # empty/redacted thinking blocks are skipped

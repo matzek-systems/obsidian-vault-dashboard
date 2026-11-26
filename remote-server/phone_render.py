@@ -236,6 +236,7 @@ COMPOSER_JS = """
     d.onclick=function(ev){var b=ev.target.closest('button');if(!b||d.classList.contains('done')){return;}
       var qb=b.closest('.qb');if(!qb||qb.classList.contains('sent')||qb.classList.contains('wait')){return;}var q=(e.ask||[])[+qb.getAttribute('data-qi')]||{};
       var qi=+qb.getAttribute('data-qi'),last=qi===(e.ask||[]).length-1,multiQ=(e.ask||[]).length>1;
+      if(e.omp){ompTap(d,qb,b,q,last,(e.ask||[]).length);return;}
       if(b.classList.contains('o')){var oi=+b.getAttribute('data-oi');if(q.multi){b.classList.toggle('sel');return;}var oth=b.classList.contains('oth');if(oth){ta.focus();}
         b.classList.add('sel');answer(d,qb,['char:'+(oi+1)].concat(last&&multiQ&&!oth?['enter']:[]),oth);}
       else if(b.classList.contains('chat')){ta.focus();answer(d,qb,['char:'+(((q.o||[]).length)+2)],true);}
@@ -244,6 +245,20 @@ COMPOSER_JS = """
         answer(d,qb,keysFor(sel,(q.o||[]).length).concat(last?['enter']:[]),hasO);}};}
   function keysFor(idx,nopt){var ks=[];idx.sort(function(a,b){return a-b;});var pos=0;idx.forEach(function(i){while(pos<i){ks.push('down');pos++;}ks.push('char: ');});
     while(pos<nopt+1){ks.push('down');pos++;}ks.push('enter');return ks;}
+  /* SYS-580: omp's ask dialog ignores number keys. Its cursor starts on the recommended row (q.r);
+     Up/Down move, Enter picks (single) or confirms (multi), Space toggles a multi row; the last row
+     is "Other". One question submits on that Enter; with two or more, Enter on the last question
+     lands on the Review tab and one more Enter submits (ask-dialog.ts #advanceAfterQuestion). */
+  function ompMove(ks,from,to){while(from<to){ks.push('down');from++;}while(from>to){ks.push('up');from--;}return to;}
+  function ompTap(d,qb,b,q,last,nq){var n=(q.o||[]).length,review=nq>1&&last,ks=[],pos=q.r||0;
+    if(b.classList.contains('o')){var oi=+b.getAttribute('data-oi'),oth=b.classList.contains('oth');
+      if(q.multi&&!oth){b.classList.toggle('sel');return;}
+      ompMove(ks,pos,oi);ks.push('enter');if(oth){ta.focus();}else if(review){ks.push('enter');}
+      b.classList.add('sel');answer(d,qb,ks,oth);}
+    else if(b.classList.contains('conf')){var sel=[];qb.querySelectorAll('.o.sel').forEach(function(x){var i=+x.getAttribute('data-oi');if(i<n){sel.push(i);}});
+      if(!sel.length){toast('pick at least one');return;}sel.sort(function(a,b){return a-b;});
+      sel.forEach(function(i){pos=ompMove(ks,pos,i);ks.push('char: ');});ks.push('enter');if(review){ks.push('enter');}
+      answer(d,qb,ks,false);}}
   function answer(d,qb,ks,other){qb.querySelectorAll('button').forEach(function(x){x.disabled=true;});toast('answering…');
     post('answer',{keys:ks}).then(function(j){if(!j.ok){toast('answer failed: '+j.msg,true);qb.querySelectorAll('button').forEach(function(x){x.disabled=false;});return;}
       qb.classList.add('sent');var nx=qb.nextElementSibling;if(nx&&nx.classList.contains('qb')){nx.classList.remove('wait');}

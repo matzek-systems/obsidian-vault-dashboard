@@ -203,11 +203,25 @@ def resume(uuid: str) -> tuple[bool, str]:
     return (ok and res == "ok"), res
 
 
-def new_seat(profile: str = "claude", cwd: str | None = None) -> tuple[bool, str]:
-    """Open a fresh Claude seat in a new tab on the desk (s948, "New seat" on the phone and the
-    desktop sidebar). The pane shows under "Other panes" until its session number registers."""
+def default_profile() -> str:
+    """workspace-shell's `defaultHarness` setting (e.g. `omp-native`), read from its data.json so
+    the phone opens the seat the desktop ribbon would (SYS-580; no plugin reload). `claude` when
+    the setting or file is absent."""
+    try:
+        p = vaultpath.VAULT / ".obsidian" / "plugins" / "workspace-shell" / "data.json"
+        v = json.loads(p.read_text(encoding="utf-8")).get("defaultHarness")
+        return v if isinstance(v, str) and re.fullmatch(r"[a-z][a-z0-9-]{0,30}", v) else "claude"
+    except Exception:
+        return "claude"
+
+
+def new_seat(profile: str | None = None, cwd: str | None = None) -> tuple[bool, str]:
+    """Open a fresh seat in a new tab on the desk (s948, "New seat" on the phone and the desktop
+    sidebar), on the operator's default harness unless a profile is named (SYS-580). The pane
+    shows under "Other panes" until its session number registers."""
     global _desk
-    payload: dict = {"profile": profile or "claude"}
+    profile = profile or default_profile()
+    payload: dict = {"profile": profile}
     if cwd:
         payload["cwd"] = cwd
     c = _control("new", payload)
