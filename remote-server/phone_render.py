@@ -159,6 +159,8 @@ body.kbd .nav{display:none}
 .msg.k-ask.done{border-color:var(--line)}.msg.k-ask .ans{color:var(--work);font-weight:600;margin-top:8px;font-size:14px}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:74px;background:var(--chip);color:var(--ink);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-size:13px;z-index:9;opacity:0;transition:opacity .2s;pointer-events:none;max-width:88%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .toast.on{opacity:1}
+.newpill{position:fixed;right:12px;bottom:calc(var(--cb,84px) + var(--kb,0px) - 4px);z-index:9;display:none;background:var(--accent);color:#fff;border:0;border-radius:999px;padding:8px 14px;font:600 14px/1.2 -apple-system,system-ui,sans-serif;box-shadow:0 4px 16px rgba(0,0,0,.45)}
+.newpill.on{display:block}
 .screen{margin:10px 12px;font:12px/1.35 ui-monospace,"SF Mono",Menlo,monospace;white-space:pre;overflow-x:auto;background:var(--ground);color:var(--ink);border:1px solid var(--line);padding:10px;border-radius:10px;min-height:200px}
 details.meta{margin:10px 12px 0}details.meta summary{padding:10px 14px;font-weight:600;cursor:pointer;color:var(--ink2);font-size:14px}
 .side{display:none}
@@ -209,11 +211,38 @@ COMPOSER_JS = """
   var spkb=document.getElementById('spkbtn'), spkl=document.getElementById('spklbl');
   function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}
   function toast(m,long){st.textContent=m;st.classList.add('on');clearTimeout(tt);tt=setTimeout(function(){st.classList.remove('on');},long?5000:2000);}
-  // s1010: measure the VISIBLE bottom. innerHeight ignores the iOS keyboard, so with it up a reader
-  // ~a keyboard-height above the end counted as "near" and every poll snapped them down.
-  function near(){var v=window.visualViewport,vis=v?(v.offsetTop+v.height):window.innerHeight;
-    var cb=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--cb'))||0;
-    return (window.scrollY+vis-cb)>=(document.body.scrollHeight-cb-60);}
+  /* Session 1167 (operator: "while sessions move the text box should stick with most recent message
+     ... if an area was scrolled to, new feed shouldnt take priority over placed screenheight").
+     The view is STUCK to the newest message until the reader moves it, and only the reader's own
+     scrolling (a drag, the wheel, a scroll key) can unstick it: the keyboard, Safari's own scrolling
+     and a growing page never do. Stuck, any change in the feed's height (new items, the live line, an
+     image or code block loading) keeps the newest message in view, and coming back to the page
+     (visibilitychange, pageshow from the back-forward cache) lands on it. Unstuck, the view stays where
+     the reader put it and a "New messages" pill jumps back down and sticks again. Reaching the bottom
+     by hand sticks again too. "At the bottom" is measured on the VISIBLE bottom (s1010: innerHeight
+     ignores the iOS keyboard) with about two lines of slack. */
+  var stuck=true, gestureAt=0, touching=false, moved=false, pill=null, polling=false;
+  try{history.scrollRestoration='manual';}catch(e){}
+  function atBottom(){var v=window.visualViewport,vis=v?(v.offsetTop+v.height):window.innerHeight;
+    return (window.scrollY+vis)>=(document.body.scrollHeight-48);}
+  function stick(){if(!touching){window.scrollTo(0,document.body.scrollHeight);}}
+  function setStuck(v){stuck=v;if(v&&pill){pill.classList.remove('on');}}
+  function showPill(){if(!pill){pill=document.createElement('button');pill.type='button';pill.className='newpill';pill.textContent='New messages \\u2193';
+      pill.onclick=function(){setStuck(true);stick();};document.body.appendChild(pill);}
+    pill.classList.add('on');}
+  function inBar(t){return !!(t&&t.closest&&t.closest('.composer,.newpill'));}
+  function gesture(){gestureAt=Date.now();}
+  addEventListener('touchstart',function(e){if(!inBar(e.target)){touching=true;moved=false;}},{passive:true});
+  addEventListener('touchmove',function(e){if(touching){moved=true;gesture();}},{passive:true});
+  function touchDone(){if(!touching){return;}touching=false;if(moved){gesture();}if(stuck){stick();}}
+  addEventListener('touchend',touchDone,{passive:true});addEventListener('touchcancel',touchDone,{passive:true});
+  addEventListener('wheel',gesture,{passive:true});
+  addEventListener('mousedown',function(e){if(e.target===document.documentElement||e.target===document.body){gesture();}});
+  addEventListener('keydown',function(e){if(e.target!==ta&&/^(PageUp|PageDown|Home|End|ArrowUp|ArrowDown| )$/.test(e.key)){gesture();}});
+  addEventListener('scroll',function(){if(atBottom()){setStuck(true);}else if((touching&&moved)||Date.now()-gestureAt<1500){setStuck(false);}},{passive:true});
+  function back(){if(stuck){stick();requestAnimationFrame(stick);setTimeout(stick,350);}poll();}
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){back();}});
+  addEventListener('pageshow',function(e){if(e.persisted){back();}});
   function add(e){var d=document.createElement('div');d.className='msg k-'+e.k+(e.cmd?' cmd':'');
     if(e.k==='you'&&pend.length){var pe=pend.shift();if(pe&&pe.parentNode){pe.remove();}}   /* the transcript's copy replaces the echo */
     if(e.k==='result'&&e['for']&&asks[e['for']]){var a=asks[e['for']];if(a.classList.contains('done')){return;}a.classList.add('done');a.querySelectorAll('button').forEach(function(x){x.disabled=true;});
@@ -278,16 +307,25 @@ COMPOSER_JS = """
     var txt=(state==='waiting')?('waiting for you'+(detail?' · '+detail:''))
            :((lastTool&&(!detail||detail.indexOf('running')===0))?lastTool:(lastThink?('thinking · '+lastThink):(detail||'working')));
     live.querySelector('.d').textContent=txt;}
-  function poll(){ if(document.visibilityState!=='visible'){return;}
+  function poll(){ if(document.visibilityState!=='visible'||polling){return;}
+    polling=true;   /* back() polls at once; two polls on the same offset would add every entry twice */
     if(MODE==='chat'){
       fetch(BASE+'/feed'+(off===null?'':'?since='+off)).then(function(r){return r.json();}).then(function(j){
-        var first=off===null,was=near()||first,h0=document.body.scrollHeight;(j.entries||[]).forEach(add);off=j.offset;setLive(j.state,j.detail);seen=true;
-        if(was&&(first||document.body.scrollHeight!==h0)){window.scrollTo(0,document.body.scrollHeight);}}).catch(function(){});
+        var n=0;(j.entries||[]).forEach(function(e){add(e);if(e.k!=='end'&&e.k!=='note'){n++;}});off=j.offset;setLive(j.state,j.detail);seen=true;
+        if(stuck){stick();}else if(n){showPill();}}).catch(function(){}).then(function(){polling=false;});
     }else{
       fetch(BASE+'/screen').then(function(r){var sn=r.headers.get('X-Seat-N');
-        if(sn&&/^\d+$/.test(sn)){location.replace('/seat/'+sn);}return r.text();}).then(function(t){if(scr.textContent===t){return;}var was=near();scr.textContent=t;if(was){window.scrollTo(0,document.body.scrollHeight);}}).catch(function(){});
+        if(sn&&/^\d+$/.test(sn)){location.replace('/seat/'+sn);}return r.text();}).then(function(t){if(scr.textContent===t){return;}scr.textContent=t;if(stuck){stick();}})
+        .catch(function(){}).then(function(){polling=false;});
     }}
   poll();setInterval(poll,2500);
+  // Stuck, any growth of the feed keeps the newest message in view: items, the live line, and images
+  // or code blocks that finish loading after they were added. A section the reader opens by hand
+  // (a tool result) holds the view where it is.
+  var feedEl=chat||scr;
+  if(feedEl&&window.ResizeObserver){new ResizeObserver(function(){if(stuck){stick();}}).observe(feedEl);}
+  if(chat){chat.addEventListener('click',function(e){var s=e.target.closest&&e.target.closest('summary');if(s&&s.parentNode&&!s.parentNode.open){setStuck(false);}},true);
+    chat.addEventListener('toggle',function(e){if(!e.target.open&&atBottom()){setStuck(true);}},true);}
   function post(k,body){return fetch(BASE+'/'+k,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){return r.json();});}
   /* 'Read replies aloud' (s942) speaks NEW seat text on the phone itself. The hold-to-talk mic left
      the composer in session 1167 (operator: "We should remove the mic"); /voice stays for the test page. */
@@ -328,7 +366,7 @@ COMPOSER_JS = """
       .then(function(r){return r.json();}).then(function(j){clearTimeout(tm);sending=false;
         if(j.ok){if(ta.value.trim()===t){ta.value='';nlSeen=0;}grow();toast('sent');
         if(chat){var d=document.createElement('div');d.className='msg k-you pend';d.innerHTML=esc(t)+'<span class="ts">sent · waiting for the seat to pick it up</span>';
-          if(live&&live.parentNode){chat.insertBefore(d,live);}else{chat.appendChild(d);}pend.push(d);window.scrollTo(0,document.body.scrollHeight);}
+          if(live&&live.parentNode){chat.insertBefore(d,live);}else{chat.appendChild(d);}pend.push(d);setStuck(true);stick();}
         setTimeout(poll,1200);}else{toast('failed: '+j.msg,true);}})
       .catch(function(){clearTimeout(tm);sending=false;toast('send failed: no answer from the desk. Your text is still here; send again.',true);});
     return false;};
@@ -357,9 +395,9 @@ COMPOSER_JS = """
   // The bar's real height is the page's bottom room (--cb); the page only follows to the bottom when
   // the reader was there and is not typing (a scroll under an open iOS keyboard fights Safari's own).
   var comp=document.querySelector('.composer');
-  if(comp&&window.ResizeObserver){new ResizeObserver(function(){var was=near();
+  if(comp&&window.ResizeObserver){new ResizeObserver(function(){
     document.documentElement.style.setProperty('--cb',(comp.offsetHeight+12)+'px');
-    if(was&&document.activeElement!==ta){window.scrollTo(0,document.body.scrollHeight);}}).observe(comp);}
+    if(stuck&&document.activeElement!==ta){stick();}}).observe(comp);}
   // iOS lays fixed elements against the layout viewport, which the keyboard does not shrink: the bar
   // would sit behind the keyboard. Pin it to the visual viewport's bottom edge instead, and add the
   // keyboard's height to the page's bottom room (--kb), or the last bubbles stay under the keyboard
@@ -369,9 +407,9 @@ COMPOSER_JS = """
   var vv=window.visualViewport;
   if(comp&&vv){var lastOff=-1,pin=function(){var off=Math.max(0,Math.round(window.innerHeight-vv.height-vv.offsetTop));
       comp.classList.toggle('kbup',off>0||(TOUCH&&document.activeElement===ta));
-      comp.style.bottom=off+'px';if(off===lastOff){return;}var was=near();lastOff=off;
+      comp.style.bottom=off+'px';if(off===lastOff){return;}lastOff=off;
       document.documentElement.style.setProperty('--kb',off+'px');
-      if(was){window.scrollTo(0,document.body.scrollHeight);}};
+      if(stuck){stick();}};
     vv.addEventListener('resize',pin);vv.addEventListener('scroll',pin);ta.addEventListener('focus',pin);ta.addEventListener('blur',pin);pin();}
   var fb=document.getElementById('fb');
   if(fb){fb.onclick=function(){post('focus').then(function(j){toast(j.ok?'shown on the desk screen':'could not show it on the desk: '+j.msg,!j.ok);});};}
