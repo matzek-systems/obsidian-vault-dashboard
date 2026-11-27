@@ -347,6 +347,20 @@ def _log_answer(handle: str, ks: list, ok: bool, msg: str) -> None:
     threading.Thread(target=run, daemon=True).start()
 
 
+SEND_LOG = ANSWER_LOG.with_name("sends.log")
+
+
+def _log_send(action: str, handle: str, n: int, ok: bool, msg: str, ms: float) -> None:
+    """Session 1167: one line per phone send or key press (length only, never the text), so a
+    report like "the send key did nothing" can be checked against what reached the desk."""
+    try:
+        with SEND_LOG.open("a", encoding="utf-8") as f:
+            f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {action} {handle} n={n} ok={ok} "
+                    f"msg={str(msg)[:80]} {ms:.0f}ms {seat_bridge.transport() if not ok else ''}\n")
+    except OSError:
+        pass
+
+
 VOICE_TEST_BODY = """
 <div class="band"><h2>Voice capability test</h2><div class="card" style="padding:12px 14px">
 <div id="vt" style="font-size:15px;line-height:1.55"></div>
@@ -864,12 +878,14 @@ class H(BaseHTTPRequestHandler):
             kind, ident, action = m.group(1), m.group(2), m.group(3)
             handle = seat_bridge.uuid_for(ident) if kind == "seat" else "leaf:" + ident
             body = self._json_body()
+            t0 = time.time()
             if not handle:
                 ok, msg = False, f"seat {ident} has no uuid in the registry"
             elif action == "focus":
                 ok, msg = seat_bridge.focus(handle)
             elif action == "keys":
                 ok, msg = seat_bridge.keys(handle, str(body.get("key", "")))
+                _log_send("keys:" + str(body.get("key", ""))[:12], handle, 0, ok, msg, (time.time() - t0) * 1000)
             elif action == "voice-prime":               # s942 voice mode: warm the whisper worker while the operator talks
                 try:
                     ok, msg = True, voice.WORKER_PROC.prime()
@@ -891,6 +907,7 @@ class H(BaseHTTPRequestHandler):
                 ok, msg = (seat_bridge.resume(handle) if kind == "seat" else (False, "only a Claude seat can be resumed"))
             else:
                 ok, msg = seat_bridge.send(handle, body.get("text", ""))
+                _log_send("send", handle, len(str(body.get("text", ""))), ok, msg, (time.time() - t0) * 1000)
             self._send(json.dumps({"ok": ok, "msg": ("done" if ok else msg)}).encode(), "application/json")
             return
         if self.path in ("/calendar/hide", "/calendar/restore"):   # s975: dashboard-only hide, never Outlook

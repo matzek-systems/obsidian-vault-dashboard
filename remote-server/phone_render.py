@@ -126,18 +126,20 @@ body.kbd .nav{display:none}
 @keyframes pulse{50%{opacity:.25}}
 .msg.k-think{align-self:stretch;color:var(--ink2);font-style:italic;font-size:15px;line-height:1.4;padding:4px 12px 4px 14px;border-left:2px solid var(--line);border-radius:0;margin-left:12px}
 .msg.k-think code{font-style:normal}
-.composer{position:fixed;left:0;right:0;bottom:58px;background:var(--surface);border-top:1px solid var(--line);padding:8px 12px 6px;z-index:8}
+.composer{position:fixed;left:0;right:0;bottom:58px;background:var(--surface);border-top:1px solid var(--line);padding:8px 12px max(6px,calc(env(safe-area-inset-bottom) - 12px));z-index:8}
+.composer.kbup{padding-bottom:6px}
 .keys{display:flex;gap:6px;overflow-x:auto;padding-bottom:7px;-webkit-overflow-scrolling:touch}
 .keys button{flex:0 0 auto;font:600 14px/1 -apple-system,system-ui,sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--line);background:var(--chip);color:var(--ink)}
-.cform{display:flex;gap:8px;align-items:flex-end}
+.cform{display:flex;gap:8px;align-items:flex-end;margin:0}
+/* session 1167 (operator: "probably 4 mm of space between keyboard and text box"): the pages have no
+   doctype, so Safari and Chrome run in quirks mode, which gives every <form> a 1em bottom margin;
+   that 17px sat under the field, above the keyboard. margin:0 removes it. */
 .cform textarea{flex:1;font:inherit;font-size:17px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--ground);color:var(--ink);resize:none;max-height:120px}
 .ibtn{flex:0 0 auto;width:42px;height:42px;border-radius:10px;border:1px solid var(--line);background:var(--chip);color:var(--ink);display:flex;align-items:center;justify-content:center;padding:0}
 .ibtn svg{width:22px;height:22px}
 .escbtn{flex:0 0 auto;height:42px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:var(--chip);color:var(--ink2);font:700 14px/1 -apple-system,system-ui,sans-serif}
 .escbtn.hot{color:var(--accent);border-color:var(--accent)}
 .ibtn.hot{color:var(--accent);border-color:var(--accent)}
-.ibtn.mic{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
-.ibtn.mic.rec{background:#c77e7e;border-color:#c77e7e;color:#fff;animation:pulse 1s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.6}}
 .more{position:absolute;right:12px;bottom:calc(100% + 4px);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:6px;display:none;flex-direction:column;min-width:200px;box-shadow:0 8px 28px rgba(0,0,0,.55);z-index:9}
 .more.on{display:flex}
@@ -204,7 +206,7 @@ COMPOSER_JS = """
   var BASE='@BASE@', MODE='@MODE@', off=null, lastTool='', lastThink='', live=null, tt=null, pend=[];
   var st=document.getElementById('cst'), ta=document.getElementById('ct'), chat=document.getElementById('chat'), scr=document.getElementById('scr'), eb=document.getElementById('escbtn');
   var mb=document.getElementById('moreb'), mo=document.getElementById('more');
-  var micb=document.getElementById('micb'), spkb=document.getElementById('spkbtn'), spkl=document.getElementById('spklbl');
+  var spkb=document.getElementById('spkbtn'), spkl=document.getElementById('spklbl');
   function esc(s){return String(s).replace(/[&<>]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;'}[c];});}
   function toast(m,long){st.textContent=m;st.classList.add('on');clearTimeout(tt);tt=setTimeout(function(){st.classList.remove('on');},long?5000:2000);}
   // s1010: measure the VISIBLE bottom. innerHeight ignores the iOS keyboard, so with it up a reader
@@ -287,8 +289,8 @@ COMPOSER_JS = """
     }}
   poll();setInterval(poll,2500);
   function post(k,body){return fetch(BASE+'/'+k,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})}).then(function(r){return r.json();});}
-  /* voice mode (s942): hold the mic, release to send the clip to the box; the transcript lands in the
-     field for a look before sending. 'Read replies aloud' speaks NEW seat text on the phone itself. */
+  /* 'Read replies aloud' (s942) speaks NEW seat text on the phone itself. The hold-to-talk mic left
+     the composer in session 1167 (operator: "We should remove the mic"); /voice stays for the test page. */
   var speakOn=false,seen=false;try{speakOn=localStorage.getItem('vr_speak')==='1';}catch(e){}
   function spkLabel(){if(spkl){spkl.textContent='Read replies aloud: '+(speakOn?'on':'off');}}
   spkLabel();
@@ -296,36 +298,15 @@ COMPOSER_JS = """
     speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(s));}
   if(spkb){spkb.onclick=function(){speakOn=!speakOn;try{localStorage.setItem('vr_speak',speakOn?'1':'0');}catch(e){}spkLabel();if(mo){mo.classList.remove('on');}
     if(window.speechSynthesis){speechSynthesis.cancel();if(speakOn){speechSynthesis.speak(new SpeechSynthesisUtterance('Replies will be read aloud.'));}}};}
-  var rec=null,recChunks=[],recT0=0,recStream=null;
-  function micType(){var ts=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'];
-    for(var i=0;i<ts.length;i++){if(window.MediaRecorder&&MediaRecorder.isTypeSupported(ts[i])){return ts[i];}}return '';}
-  function recStart(ev){ev.preventDefault();if(rec||micb.classList.contains('rec')){return;}
-    if(!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia&&window.MediaRecorder)){toast('no microphone access in this browser',true);return;}
-    post('voice-prime',{}).catch(function(){});micb.classList.add('rec');toast('listening… release to send');
-    navigator.mediaDevices.getUserMedia({audio:true}).then(function(st){
-      if(!micb.classList.contains('rec')){st.getTracks().forEach(function(t){t.stop();});return;}
-      recStream=st;var mt=micType();try{rec=new MediaRecorder(st,mt?{mimeType:mt}:undefined);}catch(e){rec=new MediaRecorder(st);}
-      recChunks=[];recT0=Date.now();
-      rec.ondataavailable=function(e){if(e.data&&e.data.size){recChunks.push(e.data);}};
-      rec.onstop=function(){var ms=Date.now()-recT0;st.getTracks().forEach(function(t){t.stop();});recStream=null;
-        var b=new Blob(recChunks,{type:rec.mimeType||mt||'audio/webm'});rec=null;
-        if(ms<500||b.size<800){toast('hold the mic while you talk');return;}
-        toast('transcribing…',true);var fr=new FileReader();
-        fr.onload=function(){post('voice',{data_b64:fr.result,mime:b.type,ms:ms}).then(function(j){
-          if(!j.ok){toast('voice failed: '+(j.error||''),true);return;}var t=(j.text||'').trim();if(!t){toast('heard nothing');return;}
-          ta.value=(ta.value?ta.value.replace(/\s+$/,'')+' ':'')+t;ta.focus();ta.dispatchEvent(new Event('input'));
-          toast('transcribed in '+j.secs+'s'+(j.load_sec&&j.secs>15?' (model load '+Math.round(j.load_sec)+'s)':''));}).catch(function(){toast('voice failed',true);});};
-        fr.readAsDataURL(b);};
-      rec.start();}).catch(function(e){micb.classList.remove('rec');toast('mic refused: '+e.name,true);});}
-  function recStop(ev){if(ev){ev.preventDefault();}if(!micb.classList.contains('rec')){return;}micb.classList.remove('rec');
-    if(rec&&rec.state==='recording'){rec.stop();}else if(recStream){recStream.getTracks().forEach(function(t){t.stop();});recStream=null;}}
-  if(micb){micb.addEventListener('pointerdown',recStart);micb.addEventListener('pointerup',recStop);micb.addEventListener('pointercancel',recStop);
-    micb.addEventListener('pointerleave',recStop);micb.addEventListener('contextmenu',function(e){e.preventDefault();});}
   if(mb&&mo){mb.onclick=function(ev){ev.stopPropagation();mo.classList.toggle('on');};
     document.addEventListener('click',function(ev){if(mo.classList.contains('on')&&!mo.contains(ev.target)&&ev.target!==mb&&!mb.contains(ev.target)){mo.classList.remove('on');}});}
   if(eb){eb.onclick=function(){if(mo){mo.classList.remove('on');}post('keys',{key:'esc'}).then(function(j){toast(j.ok?'esc sent':'esc failed: '+j.msg,!j.ok);setTimeout(poll,600);});};}
+  /* The menu's Enter (session 1167): with text in the box it sends that text, because a failed send
+     leaves the text HERE, not in the seat, and a bare Enter on an empty seat composer does nothing.
+     With the box empty it is Enter on the seat (confirm a prompt). */
   var enb=document.getElementById('entbtn');
-  if(enb){enb.onclick=function(){if(mo){mo.classList.remove('on');}post('keys',{key:'enter'}).then(function(j){toast(j.ok?'enter sent':'enter failed: '+j.msg,!j.ok);setTimeout(poll,600);});};}
+  if(enb){enb.onclick=function(){if(mo){mo.classList.remove('on');}if(ta.value.trim()){sendNow();return;}
+    post('keys',{key:'enter'}).then(function(j){toast(j.ok?'enter sent':'enter failed: '+j.msg,!j.ok);setTimeout(poll,600);}).catch(function(){toast('enter failed: no answer from the desk',true);});};}
   var pf=document.getElementById('photof'), pb=document.getElementById('photob');
   if(pb&&pf){pb.onclick=function(){if(mo){mo.classList.remove('on');}pf.click();};
     pf.onchange=function(){var f=pf.files&&pf.files[0];if(!f){return;}
@@ -333,27 +314,46 @@ COMPOSER_JS = """
       var rd=new FileReader();
       rd.onload=function(){
         fetch('/upload',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name,data_b64:rd.result})}).then(function(r){return r.json();}).then(function(j){
-          if(j.ok){var pre=ta.value?ta.value+'\\n':'';ta.value=pre+j.path;ta.style.height='auto';ta.style.height=Math.min(120,ta.scrollHeight)+'px';toast('photo saved, path added');ta.focus();}
+          if(j.ok){var pre=ta.value?ta.value+'\\n':'';ta.value=pre+j.path;nlSeen=nls();ta.style.height='auto';ta.style.height=Math.min(120,ta.scrollHeight)+'px';toast('photo saved, path added');ta.focus();}
           else{toast('upload failed: '+(j.msg||''),true);}
         }).catch(function(){toast('upload failed',true);});
         pf.value='';};
       rd.readAsDataURL(f);};}
-  document.getElementById('cf').onsubmit=function(e){e.preventDefault();var t=ta.value.trim();if(!t){return false;}
-    toast('sending…');post('send',{text:t}).then(function(j){if(j.ok){ta.value='';ta.style.height='auto';toast('sent');
+  /* One send at a time, and a send that never answers frees the box after 15 s with a toast; before,
+     a dropped request left "sending…" and no error, which reads as "the send key did nothing". */
+  var sending=false;
+  document.getElementById('cf').onsubmit=function(e){e.preventDefault();var t=ta.value.trim();if(!t||sending){return false;}
+    sending=true;toast('sending…');var ac=window.AbortController?new AbortController():null,tm=setTimeout(function(){if(ac){ac.abort();}},15000);
+    fetch(BASE+'/send',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:t}),signal:ac?ac.signal:undefined})
+      .then(function(r){return r.json();}).then(function(j){clearTimeout(tm);sending=false;
+        if(j.ok){if(ta.value.trim()===t){ta.value='';nlSeen=0;}grow();toast('sent');
         if(chat){var d=document.createElement('div');d.className='msg k-you pend';d.innerHTML=esc(t)+'<span class="ts">sent · waiting for the seat to pick it up</span>';
           if(live&&live.parentNode){chat.insertBefore(d,live);}else{chat.appendChild(d);}pend.push(d);window.scrollTo(0,document.body.scrollHeight);}
-        setTimeout(poll,1200);}else{toast('failed: '+j.msg,true);}});return false;};
+        setTimeout(poll,1200);}else{toast('failed: '+j.msg,true);}})
+      .catch(function(){clearTimeout(tm);sending=false;toast('send failed: no answer from the desk. Your text is still here; send again.',true);});
+    return false;};
   // s948 (phone, round 3): 4 lines on the phone (6 hid the transcript's tail under the bar + keyboard),
-  // 8 on the desktop grid. Enter sends; Shift+Enter is a newline. iOS can deliver the return key as a
-  // keydown with key 'Unidentified' (autocorrect/predictive composition), so beforeinput's
-  // insertLineBreak is the second door to send through; shift state is tracked from keydown.
-  var MAXH=window.matchMedia('(min-width:900px)').matches?200:96, shiftDown=false;
+  // 8 on the desktop grid. Session 1167 (operator, iPhone: the send key "does not work half the time,
+  // sometimes I click it and it \\n s"): the return key put a newline in THIS box and nothing was sent.
+  // The old guards let a newline through whenever iOS reported Shift (auto-capitalization turns Shift on
+  // after ". ", at an empty box, and keyup does not always clear it) or delivered the return as an input
+  // the two doors did not cover (autocorrect's insertReplacementText, a non-cancelable composition
+  // beforeinput). Now, on a touch screen every return sends and Shift is ignored (the server joins lines
+  // anyway, seat_bridge.clean_text), and a third door, the input event, catches any newline that still
+  // lands: it is removed and the text is sent. A desk keyboard keeps Shift+Enter as a newline.
+  var MAXH=window.matchMedia('(min-width:900px)').matches?200:96, shiftDown=false, nlSeen=0;
+  var TOUCH=window.matchMedia('(hover:none) and (pointer:coarse)').matches;
   function grow(){ta.style.height='auto';ta.style.height=Math.min(MAXH,ta.scrollHeight)+'px';}
   function sendNow(){document.getElementById('cf').requestSubmit();}
-  ta.addEventListener('input',grow);
-  ta.addEventListener('keydown',function(e){shiftDown=!!e.shiftKey;if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();sendNow();}});
+  function nls(){return (ta.value.match(/\\n/g)||[]).length;}
+  function wantsSend(shift){return TOUCH||!shift;}
+  ta.addEventListener('input',function(e){var n=nls(),it=e.inputType||'';
+    if(n>nlSeen&&it.indexOf('insertFrom')!==0&&wantsSend(shiftDown)){ta.value=ta.value.replace(/[ \\t]*\\r?\\n[ \\t]*/g,' ').trim();nlSeen=0;grow();sendNow();return;}
+    nlSeen=n;grow();});
+  ta.addEventListener('keydown',function(e){shiftDown=!!e.shiftKey;if(e.key==='Enter'&&!e.isComposing&&wantsSend(e.shiftKey)){e.preventDefault();sendNow();}});
   ta.addEventListener('keyup',function(e){shiftDown=!!e.shiftKey;});
-  ta.addEventListener('beforeinput',function(e){if((e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')&&!shiftDown){e.preventDefault();sendNow();}});
+  ta.addEventListener('beforeinput',function(e){var it=e.inputType;
+    if((it==='insertLineBreak'||it==='insertParagraph'||(it==='insertText'&&e.data&&e.data.indexOf('\\n')!==-1))&&wantsSend(shiftDown)){e.preventDefault();sendNow();}});
   // The bar's real height is the page's bottom room (--cb); the page only follows to the bottom when
   // the reader was there and is not typing (a scroll under an open iOS keyboard fights Safari's own).
   var comp=document.querySelector('.composer');
@@ -363,13 +363,16 @@ COMPOSER_JS = """
   // iOS lays fixed elements against the layout viewport, which the keyboard does not shrink: the bar
   // would sit behind the keyboard. Pin it to the visual viewport's bottom edge instead, and add the
   // keyboard's height to the page's bottom room (--kb), or the last bubbles stay under the keyboard
-  // with no way to scroll them up (operator, session 1134, from the phone).
+  // with no way to scroll them up (operator, session 1134, from the phone). With the keyboard down
+  // the bar keeps clear of the home indicator (the room the quirks form margin used to give it); with
+  // the keyboard up (or the box focused on a touch screen) that room goes, the keyboard covers it.
   var vv=window.visualViewport;
   if(comp&&vv){var lastOff=-1,pin=function(){var off=Math.max(0,Math.round(window.innerHeight-vv.height-vv.offsetTop));
+      comp.classList.toggle('kbup',off>0||(TOUCH&&document.activeElement===ta));
       comp.style.bottom=off+'px';if(off===lastOff){return;}var was=near();lastOff=off;
       document.documentElement.style.setProperty('--kb',off+'px');
       if(was){window.scrollTo(0,document.body.scrollHeight);}};
-    vv.addEventListener('resize',pin);vv.addEventListener('scroll',pin);pin();}
+    vv.addEventListener('resize',pin);vv.addEventListener('scroll',pin);ta.addEventListener('focus',pin);ta.addEventListener('blur',pin);pin();}
   var fb=document.getElementById('fb');
   if(fb){fb.onclick=function(){post('focus').then(function(j){toast(j.ok?'shown on the desk screen':'could not show it on the desk: '+j.msg,!j.ok);});};}
 })();
@@ -379,8 +382,6 @@ CAM_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wi
            '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>')
 
 
-MIC_SVG = ('<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">'
-           '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/></svg>')
 MORE_SVG = ('<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/>'
             '<circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg>')
 
@@ -390,14 +391,14 @@ def composer(base: str, mode: str, placeholder: str, open_link: str = "") -> str
     # Send button; no status row: state is a live line in the stream, transient messages toast.
     # Same evening, second pass: Esc next to the field was "inconveniently placed", so the photo
     # upload and Escape fold into one "..." menu; the dots light up while the seat works.
+    # Session 1167 (operator): the hold-to-talk mic is gone ("both mic and three dots isn't the move").
     return ('<style>.nav{display:none}.composer{bottom:0}body{padding-bottom:calc(var(--cb,84px) + var(--kb,0px))}</style>'
             '<div class="composer">'
             f'<form id="cf" class="cform"><textarea id="ct" rows="1" enterkeyhint="send" placeholder="{h(placeholder)}"></textarea>'
-            f'<button type="button" class="ibtn mic" id="micb" aria-label="Hold to talk" title="Hold to talk">{MIC_SVG}</button>'
             f'<button type="button" class="ibtn" id="moreb" aria-label="More" title="More">{MORE_SVG}</button></form>'
             f'<div class="more" id="more"><button type="button" class="mrow" id="photob">{CAM_SVG} Add photo</button>'
             '<button type="button" class="mrow" id="escbtn"><span class="kb">Esc</span> Send Escape to the seat</button>'
-            '<button type="button" class="mrow" id="entbtn"><span class="kb">Enter</span> Confirm a prompt on the seat</button>'
+            '<button type="button" class="mrow" id="entbtn"><span class="kb">Enter</span> Send the text (empty box: Enter on the seat)</button>'
             '<button type="button" class="mrow" id="spkbtn"><span class="kb">Aa</span> <span id="spklbl">Read replies aloud: off</span></button></div>'
             '<input type="file" id="photof" accept="image/*" hidden>'
             '<span id="cst" class="toast"></span></div>'
