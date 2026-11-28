@@ -19,6 +19,8 @@ proxies to 127.0.0.1:8378 -- so this binds loopback (or a 100.x tailnet IP), nev
   POST /subscribe          store one push subscription
   GET  /push-test          send a test push to every stored subscription
   GET  /data, /health, /attention
+  GET  /call               call mode: command-bridge's audio shell on this origin, framed by the Call overlay;
+                           the call's own routes (/ui, /ws, /events, ...) pass through too (call_proxy.py)
 
 Secrets (VAPID private key) and device subscriptions live OUTSIDE the vault:
 %LOCALAPPDATA%\\vault-remote\\  (DL-374).
@@ -50,6 +52,7 @@ import voice    # sibling module: focus / send / keys / screen on a desk pane vi
 import feed           # sibling module: transcript -> chat turns with a byte cursor
 import launch         # sibling module: lifecycle + front-door/push status (shared with the CLI + dashboard)
 import apps           # sibling module: the Apps tab (SYS-558); the apps themselves ship in their own plugins
+import call_proxy     # sibling module: /call and the command-bridge routes on this origin (call mode)
 
 sys.path.insert(0, str(vaultpath.DASHBOARD))
 try:
@@ -292,7 +295,8 @@ self.addEventListener('install',e=>{e.waitUntil(caches.open(CACHE).then(c=>c.add
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>clients.claim()));});
 self.addEventListener('fetch',e=>{
   const r=e.request;
-  if(r.mode!=='navigate'||r.method!=='GET')return;
+  // Frames (the call and the frames inside it) always go to the network: the race-to-shell is for the app's own pages.
+  if(r.mode!=='navigate'||r.method!=='GET'||r.destination==='iframe')return;
   const u=new URL(r.url);
   if(u.origin!==self.location.origin||u.pathname===SHELL)return;
   e.respondWith((async()=>{
@@ -753,6 +757,8 @@ def _panes():
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
+        if call_proxy.serve(self, "GET"):                # /call + the call's own routes -> command-bridge
+            return
         p = self.path.split("?", 1)[0]
         head = PWA_HEAD.encode()
         if p in ("/", "/index.html"):
@@ -873,6 +879,8 @@ class H(BaseHTTPRequestHandler):
             return {}
 
     def do_POST(self):
+        if call_proxy.serve(self, "POST"):
+            return
         m = re.match(r"^/(seat|pane)/([0-9a-f]+)/(send|focus|keys|resume|answer|voice|voice-prime)$", self.path)
         if m:
             kind, ident, action = m.group(1), m.group(2), m.group(3)

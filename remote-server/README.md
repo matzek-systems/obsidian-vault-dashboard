@@ -100,6 +100,9 @@ anything you could not fix.
 - **Processes**: the PC's background processes, with Launch and Restart where they exist.
   The remote app's own row has Restart.
 - **Settings**: notifications, the Tailscale state, where the server and the vault are.
+- **Call** (Board, Seats and a seat's header, when call mode is set up on the PC): one tap
+  starts a voice call with the agent, inside the app. The agent speaks first. **Hang up**
+  ends the call and shows the page you were on.
 
 ## Troubleshooting
 
@@ -146,6 +149,7 @@ touches. Nothing here is a setup step.
 | `seat_bridge.py` | Desk operations (panes, focus, send, keys, screen, resume, new seat) through the plugin's control socket, falling back to the `obsidian` CLI. |
 | `launch.py` | Lifecycle (`--ensure / --restart / --stop / --status`), Tailscale front door, push status. |
 | `voice.py` | Optional voice clip to text through a local dictation worker. |
+| `call_proxy.py` | Optional call mode. Serves a local command-bridge at `/call` and passes its routes through, with its token added on the server side. Without the token file (`%LOCALAPPDATA%\command-bridge-ours\token`), the app shows no Call button. |
 | `vaultpath.py` | The one place the vault is resolved: `VAULT_PATH` env, else walk up from this file. Every other module imports it. |
 | `shot.py` | Dev only: phone-viewport screenshots (Playwright). Not needed at runtime. |
 
@@ -222,3 +226,5 @@ and excluded from the buyer channel: `serve.pid`, `serve-err.log`, `shots/`,
 Loopback bind only, HTTPS and tailnet identity from `tailscale serve`, no auth inside the
 app. Never expose the port with `tailscale funnel` or another public proxy; the routes type
 straight into live Claude seats.
+With call mode set up, the app also opens voice calls and shows the call transcript. The
+same tailnet rule applies to them.

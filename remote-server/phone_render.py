@@ -332,7 +332,7 @@ COMPOSER_JS = """
   var speakOn=false,seen=false;try{speakOn=localStorage.getItem('vr_speak')==='1';}catch(e){}
   function spkLabel(){if(spkl){spkl.textContent='Read replies aloud: '+(speakOn?'on':'off');}}
   spkLabel();
-  function speak(t){if(!speakOn||!window.speechSynthesis||!t){return;}var s=String(t).replace(/```[\s\S]*?```/g,' code block ').replace(/[`*_#>|]/g,'').slice(0,900);
+  function speak(t){if(!speakOn||!window.speechSynthesis||!t||document.body.classList.contains('oncall')){return;}var s=String(t).replace(/```[\s\S]*?```/g,' code block ').replace(/[`*_#>|]/g,'').slice(0,900);
     speechSynthesis.cancel();speechSynthesis.speak(new SpeechSynthesisUtterance(s));}
   if(spkb){spkb.onclick=function(){speakOn=!speakOn;try{localStorage.setItem('vr_speak',speakOn?'1':'0');}catch(e){}spkLabel();if(mo){mo.classList.remove('on');}
     if(window.speechSynthesis){speechSynthesis.cancel();if(speakOn){speechSynthesis.speak(new SpeechSynthesisUtterance('Replies will be read aloud.'));}}};}
@@ -778,12 +778,16 @@ def sidebar(d, active, current_n=None) -> str:
             f'<div class="sb-nav">{nav}</div><div class="sb-gen">{gen_time(d)}</div></aside>')
 
 
-def _shell(title, body, d, active, back=None, extra="", current_n=None) -> bytes:
+def _shell(title, body, d, active, back=None, extra="", current_n=None, call=False) -> bytes:
     nav = "".join(f'<a href="{href}" class="{"on" if key == active else ""}">{label}</a>' for key, href, label in NAV)
     # No header timestamp on the phone: the OS status-bar clock sits directly
     # above it, so it was redundant (operator, session 954). The desktop sidebar
     # keeps its own sb-gen time.
     top = (f'<a class="back" href="{h(back)}">&#8249; Back</a>' if back else "") + f"<h1>{h(title)}</h1>"
+    call_ui = ""
+    if call and call_ready():                         # call mode: a Call control in the header (CALL_UI)
+        top += CALL_BTN
+        call_ui = CALL_UI
     # s931: hide the bottom nav whenever a textarea/input has focus (operator: "bottom bar
     # should be hidden when typing"). Composer views already hide nav outright; this covers
     # every other view with a field.
@@ -791,7 +795,7 @@ def _shell(title, body, d, active, back=None, extra="", current_n=None) -> bytes
            "var t=e.target;if(t&&(t.tagName==='TEXTAREA'||t.tagName==='INPUT')){"
            "document.body.classList.toggle('kbd',ev==='focusin');}});});</script>")
     page = (f"<title>{h(title)}</title><style>{CSS}</style>{SW_REG}{sidebar(d, active, current_n)}"
-            f"<main class=\"main\"><div class=\"top\">{top}</div>{body}{extra}</main><nav class=\"nav\">{nav}</nav>{kbd}{NEW_SEAT_JS}")
+            f"<main class=\"main\"><div class=\"top\">{top}</div>{body}{extra}</main><nav class=\"nav\">{nav}</nav>{kbd}{NEW_SEAT_JS}{call_ui}")
     return page.encode("utf-8")
 
 
@@ -973,13 +977,13 @@ def home(d) -> bytes:
         tcard = "".join(thread_row(t, live) for t in active)
     tcard = tcard or f'<div class="empty">Nothing mined in the last {ACTIVE_DAYS} days.</div>'
     b.append(f'<div class="band"><h2>Threads <span class="n q">{len(active)}</span></h2><div class="card">' + tcard + "</div></div>")
-    return _shell("Vault", "".join(b), d, "home")
+    return _shell("Vault", "".join(b), d, "home", call=True)
 
 
 def seats(d) -> bytes:
     live = sorted(live_by_n(d).values(), key=lambda s: ({"waiting": 0, "working": 1}.get(s.get("state"), 2), -(int(s.get("n") or 0))))
     body = '<div class="band"><div class="card">' + "".join(seat_row(s, d) for s in live) + "</div></div>"
-    return _shell("Seats", body, d, "seats")
+    return _shell("Seats", body, d, "seats", call=True)
 
 
 def seat(d, n, bridge=None, uuid=None) -> bytes:
@@ -1346,7 +1350,7 @@ def seat_chat(d, n, uuid=None, on_desk=False) -> bytes:
     body = (f'<details class="meta card"><summary>{h(seat_label(d, s)[0])} {chip(seat_lane(d, s))}</summary>{"".join(kv)}</details>'
             + desk_note + '<div id="chat" class="chat"></div>'
             + composer(f"/seat/{h(n)}", "chat", f"Message seat {n}"))
-    return _shell(f"Seat {n}", body, d, "seats", back="/seats", current_n=n)   # s948: Back lands on Seats, the page before
+    return _shell(f"Seat {n}", body, d, "seats", back="/seats", current_n=n, call=True)   # s948: Back lands on Seats, the page before
 
 
 def pane(d, leaf, info=None) -> bytes:
@@ -1377,6 +1381,99 @@ document.addEventListener('click',function(e){var b=e.target.closest('.newseat')
     .then(function(j){if(j.ok){b.textContent='opened on the desk';setTimeout(function(){location.href='/seats';},3000);}
       else{b.disabled=false;b.textContent=was;alert('New seat failed: '+j.msg);}})
     .catch(function(){b.disabled=false;b.textContent=was;});});
+</script>"""
+
+
+def call_ready() -> bool:
+    """Call mode is set up on this desk (call_proxy.py: command-bridge's token file exists)."""
+    try:
+        import call_proxy
+        return call_proxy.available()
+    except Exception:
+        return False
+
+
+CALL_BTN = ('<button type="button" class="callbtn" aria-label="Start a voice call">'
+            '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2'
+            'a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1'
+            'c0 1.25.2 2.45.57 3.57a1 1 0 0 1-.25 1z"/></svg>Call</button>')
+
+# CALL MODE (operator, session 1164: "i want this in the phone app"). The call is command-bridge's own page, served on
+# this origin at /call (call_proxy.py) and framed here. A hidden STANDBY frame loads after the page settles; the Call
+# tap calls its cbShell.call() inside the tap, which counts in a same-origin frame, so the microphone and the audio
+# start with one tap. Tapped before the standby frame is ready, an AUTOSTART frame starts itself instead. A frame is
+# restyled in place and never moved (moving an iframe reloads it). Hang up ends the call and takes the frame away; the
+# page underneath was never left, so he is back where he was.
+CALL_UI = """
+<style>
+.callbtn{margin-left:auto;align-self:center;display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:999px;
+ border:1px solid var(--work);background:transparent;color:var(--work);font:600 15px/1 -apple-system,system-ui,sans-serif}
+.callbtn svg{width:16px;height:16px}.callbtn:active{background:#16210f}
+iframe.callframe{position:fixed;border:0;background:#080b11}
+iframe.callframe.standby{left:-10px;top:-10px;width:1px;height:1px;opacity:0;pointer-events:none}
+iframe.callframe.live{left:0;width:100%;top:calc(52px + env(safe-area-inset-top));
+ height:calc(100vh - 52px - env(safe-area-inset-top));height:calc(100dvh - 52px - env(safe-area-inset-top));z-index:10001}
+iframe.callframe.gone{display:none}
+.callbar{position:fixed;left:0;right:0;top:0;box-sizing:border-box;height:calc(52px + env(safe-area-inset-top));
+ padding:env(safe-area-inset-top) 10px 0 16px;display:flex;align-items:center;gap:10px;z-index:10002;background:#0c0c0c;
+ border-bottom:1px solid #232323;color:#d4d4d4;font:16px -apple-system,system-ui,sans-serif}
+.callbar .cdot{width:10px;height:10px;border-radius:50%;background:#6b6b6b}.callbar.up .cdot{background:#7ec77e}
+.callbar .ct{font-weight:700}.callbar .cs{color:#8a8a8a;font-variant-numeric:tabular-nums}
+.callbar .hang{margin-left:auto;background:#c0392b;color:#fff;border:0;border-radius:999px;padding:9px 18px;font:600 15px/1 -apple-system,system-ui,sans-serif}
+body.oncall{overflow:hidden}body.oncall .nav{display:none}
+</style>
+<script>
+(function(){
+  if(!document.querySelector('.callbtn')){return;}
+  var standby=null,live=null,bar=null,cs=null,opened=0,up=0,tick=null;
+  function frame(q,cls){var f=document.createElement('iframe');f.className='callframe '+cls;f.title='Call';
+    f.setAttribute('allow','microphone; autoplay; screen-wake-lock');f.src='/call?'+q;document.body.appendChild(f);return f;}
+  function shellOf(f){try{return (f&&f.contentWindow&&f.contentWindow.cbShell)||null;}catch(e){return null;}}
+  function preload(){if(standby||live||document.visibilityState!=='visible'){return;}
+    standby=frame('standby=1','standby');standby.setAttribute('aria-hidden','true');standby.tabIndex=-1;}
+  function status(){
+    if(!live||!cs){return;}
+    var s=shellOf(live),st=s&&s.state,d=null;try{d=live.contentWindow.__voiceTunnel;}catch(e){}
+    var t;
+    if(st&&st.running&&st.channelOpen){if(!up){up=Date.now();}var x=Math.floor((Date.now()-up)/1000);
+      t=Math.floor(x/60)+':'+('0'+x%60).slice(-2);bar.classList.add('up');}
+    else{bar.classList.remove('up');
+      if(d&&(d.errors||[]).some(function(e){return /getUserMedia/.test(e);})){t='microphone blocked';}
+      else if(d&&d.resumed==='blocked'){t='tap the power button to start';}
+      else if(!s&&Date.now()-opened>10000){t='the call server is not answering';}
+      else{t=up?'reconnecting…':'connecting…';}}
+    if(cs.textContent!==t){cs.textContent=t;}
+  }
+  function call(){
+    if(live){return;}
+    var s=shellOf(standby);
+    if(s&&typeof s.call==='function'){live=standby;standby=null;try{s.call();}catch(e){}}   /* inside his tap */
+    else{if(standby){standby.remove();standby=null;}live=frame('autostart=1','live');}
+    live.classList.remove('standby');live.classList.add('live');live.removeAttribute('aria-hidden');live.tabIndex=0;
+    document.body.classList.add('oncall');
+    bar=document.createElement('div');bar.className='callbar';
+    bar.innerHTML='<span class="cdot"></span><span class="ct">Call</span><span class="cs">connecting…</span>'
+      +'<button type="button" class="hang">Hang up</button>';
+    document.body.appendChild(bar);cs=bar.querySelector('.cs');bar.querySelector('.hang').onclick=hangup;
+    opened=Date.now();up=0;tick=setInterval(status,500);status();
+  }
+  function hangup(){
+    if(!live){return;}
+    var f=live,s=shellOf(f),done=false;live=null;
+    function gone(){if(!done){done=true;f.remove();}}
+    clearInterval(tick);tick=null;f.classList.add('gone');
+    if(bar){bar.remove();bar=null;cs=null;}
+    document.body.classList.remove('oncall');
+    if(s&&typeof s.hangup==='function'){Promise.resolve().then(function(){return s.hangup();}).then(gone,gone);setTimeout(gone,2000);}
+    else{gone();}
+    setTimeout(preload,2500);
+  }
+  document.addEventListener('click',function(e){if(e.target.closest('.callbtn')){call();}});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){setTimeout(preload,800);}});
+  function later(){setTimeout(preload,800);}
+  if(document.readyState==='complete'){later();}else{addEventListener('load',later);}
+  window.vaultCall={call:call,hangup:hangup,get live(){return live;},get standby(){return standby;}};
+})();
 </script>"""
 
 
@@ -1418,7 +1515,7 @@ def seats_body(d, panes, title="Claude seats") -> str:
 
 
 def seats_with_panes(d, panes) -> bytes:
-    return _shell("Seats", seats_body(d, panes), d, "seats")
+    return _shell("Seats", seats_body(d, panes), d, "seats", call=True)
 
 
 # ---------------------------------------------------------------- apps (SYS-558)
