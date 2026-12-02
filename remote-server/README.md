@@ -40,8 +40,8 @@ Open a Claude seat in your vault and paste this:
 Set up the remote app's server on this PC.
 1. Versions. The vault's .obsidian/plugins/vault-dashboard/manifest.json must say 3.1.0
    or newer: if not, `git pull` in the vault and tell me to restart Obsidian.
-   00_System/AI/Claude/tools/system-data.json installed_version must be v1.10.0 or
-   newer: if not, run `python tools/apply-update.py --apply` from 00_System/AI/Claude
+   00_System/AI/Agent/tools/system-data.json installed_version must be v1.10.0 or
+   newer: if not, run `python tools/apply-update.py --apply` from 00_System/AI/Agent
    and show me anything it held for review.
 2. Confirm Python 3.10 or newer is on PATH. If it is not, stop and tell me.
 3. pip install psutil pywebpush cryptography pillow
@@ -78,7 +78,7 @@ After a plugin update, or a reboot that left the app down, paste this into a sea
 Check the remote app. First versions: .obsidian/plugins/vault-dashboard/manifest.json
 3.1.0 or newer (else `git pull` in the vault, then I restart Obsidian) and
 tools/system-data.json installed_version v1.10.0 or newer (else
-`python tools/apply-update.py --apply` from 00_System/AI/Claude). Then from
+`python tools/apply-update.py --apply` from 00_System/AI/Agent). Then from
 <vault>/.obsidian/plugins/vault-dashboard/remote-server run `python launch.py --status`.
 If the server is not RUNNING, the tailscale backend is not Running, or it says NO serve
 config, run `python launch.py --ensure` and check status again. Make sure psutil,
@@ -134,7 +134,7 @@ touches. Nothing here is a setup step.
 |---|---|
 | Windows 10 or 11 | The launcher uses `pythonw.exe` and the Tailscale Windows paths. |
 | Obsidian with vault-dashboard 3.1.0+ and workspace-shell | 3.1.0 is the first version carrying this server; workspace-shell provides the seats. |
-| System updates v1.10.0+ | The first release carrying `tools/dashboard/`: the generator, the threads, seat state. `python tools/apply-update.py` from `00_System/AI/Claude` brings it in. |
+| System updates v1.10.0+ | The first release carrying `tools/dashboard/`: the generator, the threads, seat state. `python tools/apply-update.py` from `00_System/AI/Agent` brings it in. |
 | Python 3.10+ | Plus `psutil`, `pywebpush`, `cryptography`, `pillow`. |
 | Tailscale | Both devices, same account, MagicDNS and HTTPS certificates on. |
 | The vault system | The server renders the vault's dashboard data and runs its generator (`tools/dashboard/`); `git` and the `claude` CLI are used by that generator and are part of every vault-system install. |
@@ -158,7 +158,7 @@ touches. Nothing here is a setup step.
 The server does not hold data. It renders what the vault's dashboard layer derives, and it
 **runs that layer itself** on every page refresh:
 
-| Vault path (under `00_System/AI/Claude/`) | Who uses it | Required? |
+| Vault path (under `00_System/AI/Agent/`, or `AI/Claude/` before v1.12) | Who uses it | Required? |
 |---|---|---|
 | `tools/dashboard/dashboard_data.py` | `serve_tailnet.refresh()` executes it (`python dashboard_data.py`) to regenerate the data file; it is the data source, not a viewer detail. | **Yes.** Without it the app shows stale or no data. |
 | `tools/dashboard/seat_state.py` (+ `threads.py`, `arcs.py`, `deltas.py`, `triage.py`, `v5.py`, `arc_ledger.py`, `actors.py`) | Imported by the generator; `seat_state` also directly by the server for live seat state. | **Yes** (they ship with `tools/dashboard/`). |
