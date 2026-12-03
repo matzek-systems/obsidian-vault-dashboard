@@ -778,16 +778,19 @@ def sidebar(d, active, current_n=None) -> str:
             f'<div class="sb-nav">{nav}</div><div class="sb-gen">{gen_time(d)}</div></aside>')
 
 
-def _shell(title, body, d, active, back=None, extra="", current_n=None, call=False) -> bytes:
+def _shell(title, body, d, active, back=None, extra="", current_n=None, call=False, agents_n=None) -> bytes:
     nav = "".join(f'<a href="{href}" class="{"on" if key == active else ""}">{label}</a>' for key, href, label in NAV)
     # No header timestamp on the phone: the OS status-bar clock sits directly
     # above it, so it was redundant (operator, session 954). The desktop sidebar
     # keeps its own sb-gen time.
     top = (f'<a class="back" href="{h(back)}">&#8249; Back</a>' if back else "") + f"<h1>{h(title)}</h1>"
     call_ui = ""
+    if agents_n is not None:                          # the seat's helper agents, a drop-down in the header (AGENTS_UI)
+        top += AGENTS_BTN
+        call_ui += AGENTS_UI.replace("__N__", str(int(agents_n)))
     if call and call_ready():                         # call mode: a Call control in the header (CALL_UI)
         top += CALL_BTN
-        call_ui = CALL_UI
+        call_ui += CALL_UI
     # s931: hide the bottom nav whenever a textarea/input has focus (operator: "bottom bar
     # should be hidden when typing"). Composer views already hide nav outright; this covers
     # every other view with a field.
@@ -1350,7 +1353,7 @@ def seat_chat(d, n, uuid=None, on_desk=False) -> bytes:
     body = (f'<details class="meta card"><summary>{h(seat_label(d, s)[0])} {chip(seat_lane(d, s))}</summary>{"".join(kv)}</details>'
             + desk_note + '<div id="chat" class="chat"></div>'
             + composer(f"/seat/{h(n)}", "chat", f"Message seat {n}"))
-    return _shell(f"Seat {n}", body, d, "seats", back="/seats", current_n=n, call=True)   # s948: Back lands on Seats, the page before
+    return _shell(f"Seat {n}", body, d, "seats", back="/seats", current_n=n, call=True, agents_n=n)   # s948: Back lands on Seats, the page before
 
 
 def pane(d, leaf, info=None) -> bytes:
@@ -1393,6 +1396,54 @@ def call_ready() -> bool:
         return False
 
 
+# AGENTS (operator, session 1176: "it should sit in the header next to back seat call with the head emoji like we use
+# for agents ... and it should drop down"). Hidden until the seat has had a helper; the count is the running ones.
+AGENTS_BTN = ('<button type="button" class="agentsbtn" aria-label="Helper agents" aria-expanded="false" hidden>'
+              '<span class="ah">&#x1F464;</span><span class="ac"></span></button>')
+AGENTS_UI = """
+<style>
+.agentsbtn{margin-left:auto;align-self:center;display:inline-flex;align-items:center;gap:4px;padding:6px 10px;border-radius:999px;
+ border:1px solid #3a3a3a;background:transparent;color:#d4d4d4;font:600 15px/1 -apple-system,system-ui,sans-serif}
+.agentsbtn[hidden]{display:none}.agentsbtn.run{border-color:var(--work);color:var(--work)}
+.agentsbtn + .callbtn{margin-left:8px}
+.agentsdd{position:fixed;right:10px;top:calc(56px + env(safe-area-inset-top));z-index:10003;width:min(360px,calc(100vw - 20px));
+ max-height:60vh;overflow:auto;background:#141414;border:1px solid #2e2e2e;border-radius:12px;padding:6px 0;
+ box-shadow:0 8px 24px rgba(0,0,0,.5);font:15px/1.35 -apple-system,system-ui,sans-serif;color:#d4d4d4}
+.agentsdd[hidden]{display:none}
+.agentsdd .ag{padding:9px 14px;border-top:1px solid #222}.agentsdd .ag:first-child{border-top:0}
+.agentsdd .an{font-weight:700;display:flex;gap:8px;align-items:center}
+.agentsdd .ad{width:8px;height:8px;border-radius:50%;background:#6b6b6b;flex:none}
+.agentsdd .running .ad{background:#7ec77e}.agentsdd .ended .ad{background:#c77e7e}
+.agentsdd .am{color:#8a8a8a;font-size:13px;margin-top:2px}
+</style>
+<script>
+(function(){
+  var b=document.querySelector('.agentsbtn');if(!b){return;}
+  var dd=document.createElement('div');dd.className='agentsdd';dd.hidden=true;document.body.appendChild(dd);
+  var last=[];
+  function esc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+  function dur(a){if(!a.started){return '';}var s=Math.max(0,Math.round((Date.now()-Date.parse(a.started))/1000)-(a.state==='running'?0:a.idle_s));
+    return s<60?s+'s':Math.floor(s/60)+'m'+('0'+s%60).slice(-2)+'s';}
+  var word={running:'running',done:'done',ended:'stopped without an answer'};
+  function draw(){
+    dd.innerHTML=last.length?last.map(function(a){return '<div class="ag '+a.state+'"><div class="an"><span class="ad"></span>'+esc(a.name)+'</div>'
+      +'<div class="am">'+word[a.state]+' · '+dur(a)+' · $'+Number(a.cost||0).toFixed(2)+(a.doing?' · '+esc(a.doing):'')+'</div></div>';}).join('')
+      :'<div class="ag"><div class="am">No helper agents on this seat.</div></div>';
+  }
+  function poll(){
+    fetch('/seat/__N__/agents',{cache:'no-store'}).then(function(r){return r.json();}).then(function(j){
+      last=j.agents||[];var run=last.filter(function(a){return a.state==='running';}).length;
+      b.hidden=!last.length;b.classList.toggle('run',run>0);b.querySelector('.ac').textContent=run?String(run):'';
+      if(!dd.hidden){draw();}
+    }).catch(function(){});
+  }
+  b.addEventListener('click',function(e){e.stopPropagation();dd.hidden=!dd.hidden;b.setAttribute('aria-expanded',String(!dd.hidden));if(!dd.hidden){draw();poll();}});
+  document.addEventListener('click',function(e){if(!dd.hidden&&!dd.contains(e.target)){dd.hidden=true;b.setAttribute('aria-expanded','false');}});
+  poll();setInterval(function(){if(document.visibilityState==='visible'){poll();}},5000);
+})();
+</script>"""
+
+
 CALL_BTN = ('<button type="button" class="callbtn" aria-label="Start a voice call">'
             '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.6 10.8a15.1 15.1 0 0 0 6.6 6.6l2.2-2.2'
             'a1 1 0 0 1 1-.25 11.4 11.4 0 0 0 3.6.57 1 1 0 0 1 1 1V20a1 1 0 0 1-1 1A17 17 0 0 1 3 4a1 1 0 0 1 1-1h3.5a1 1 0 0 1 1 1'
@@ -1425,7 +1476,16 @@ body.oncall{overflow:hidden}body.oncall .nav{display:none}
 <script>
 (function(){
   if(!document.querySelector('.callbtn')){return;}
-  var standby=null,live=null,bar=null,cs=null,opened=0,up=0,tick=null;
+  var standby=null,live=null,bar=null,cs=null,opened=0,up=0,tick=null,wl=null,wlErr='';
+  /* SCREEN ON (operator, session 1176: the phone slept mid-drive and took the call with it). The framed shell asks for
+     its own wake lock, but on the iPhone the screen still slept once the call moved into this frame; the top page holds
+     the lock itself, asked inside his Call tap, asked again on every return to view, released on Hang up. */
+  function holdScreen(){
+    if(!('wakeLock' in navigator)){wlErr='no wake lock';return;}
+    navigator.wakeLock.request('screen').then(function(l){wl=l;wlErr='';
+      l.addEventListener('release',function(){if(wl===l){wl=null;}});},function(e){wl=null;wlErr=(e&&e.name)||'refused';});
+  }
+  function freeScreen(){var l=wl;wl=null;wlErr='';if(l){try{l.release();}catch(e){}}}
   function frame(q,cls){var f=document.createElement('iframe');f.className='callframe '+cls;f.title='Call';
     f.setAttribute('allow','microphone; autoplay; screen-wake-lock');f.src='/call?'+q;document.body.appendChild(f);return f;}
   function shellOf(f){try{return (f&&f.contentWindow&&f.contentWindow.cbShell)||null;}catch(e){return null;}}
@@ -1442,10 +1502,12 @@ body.oncall{overflow:hidden}body.oncall .nav{display:none}
       else if(d&&d.resumed==='blocked'){t='tap the power button to start';}
       else if(!s&&Date.now()-opened>10000){t='the call server is not answering';}
       else{t=up?'reconnecting…':'connecting…';}}
+    if(live&&!wl&&wlErr){t+=' · screen may sleep ('+wlErr+')';}
     if(cs.textContent!==t){cs.textContent=t;}
   }
   function call(){
     if(live){return;}
+    holdScreen();   /* first, while the tap still counts */
     var s=shellOf(standby);
     if(s&&typeof s.call==='function'){live=standby;standby=null;try{s.call();}catch(e){}}   /* inside his tap */
     else{if(standby){standby.remove();standby=null;}live=frame('autostart=1','live');}
@@ -1459,7 +1521,7 @@ body.oncall{overflow:hidden}body.oncall .nav{display:none}
   }
   function hangup(){
     if(!live){return;}
-    var f=live,s=shellOf(f),done=false;live=null;
+    var f=live,s=shellOf(f),done=false;live=null;freeScreen();
     function gone(){if(!done){done=true;f.remove();}}
     clearInterval(tick);tick=null;f.classList.add('gone');
     if(bar){bar.remove();bar=null;cs=null;}
@@ -1469,7 +1531,8 @@ body.oncall{overflow:hidden}body.oncall .nav{display:none}
     setTimeout(preload,2500);
   }
   document.addEventListener('click',function(e){if(e.target.closest('.callbtn')){call();}});
-  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){setTimeout(preload,800);}});
+  document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible'){
+    if(live&&!wl){holdScreen();}setTimeout(preload,800);}});
   function later(){setTimeout(preload,800);}
   if(document.readyState==='complete'){later();}else{addEventListener('load',later);}
   window.vaultCall={call:call,hangup:hangup,get live(){return live;},get standby(){return standby;}};

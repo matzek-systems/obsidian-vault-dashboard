@@ -773,6 +773,14 @@ class H(BaseHTTPRequestHandler):
             self._send(json.dumps(sorted({str(nums[u]) for u in seat_bridge.desk_seats() if u in nums})).encode(), "application/json")
         elif p == "/desk-panes":
             self._send(json.dumps(seat_bridge.desk_panes()).encode(), "application/json")
+        elif re.match(r"^/seat/\d+/agents$", p):     # the header's agents drop-down (agents.py, session 1176)
+            import agents as _agents
+            n = p.split("/")[2]
+            try:
+                out = {"agents": _agents.for_transcript(_agents.omp_jsonl_for(n))}
+            except Exception as e:
+                out = {"agents": [], "error": e.__class__.__name__}
+            self._send(json.dumps(out).encode(), "application/json; charset=utf-8")
         elif re.match(r"^/seat/\d+/feed$", p):
             n = p.split("/")[2]
             jp = _jsonl_for(n)
